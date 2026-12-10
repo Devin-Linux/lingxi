@@ -1,0 +1,16 @@
+# 跨平台防线（2026-11-03，Windows 端接入前）：统一 LF，防止 Windows 侧
+# git autocrlf 把 CRLF 混进仓库（.sh/容器脚本/CI 对 CRLF 敏感）。
+* text=auto eol=lf
+
+# 显式按二进制处理（当前仓库实际无二进制源文件；防御未来加入）
+*.png binary
+*.jpg binary
+*.ico binary
+*.wav binary
+*.ogg binary
+*.bin binary
+*.gguf binary
+*.so binary
+*.dll binary
+*.exe binary
+*.pyc binary

@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "providers": [
+    {
+      "enabled": false,
+      "name": "GLM",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "base_url_anthropic": "",
+      "api_format": "openai",
+      "api_key": "",
+      "model": "glm-4.7-flash",
+      "timeout_ms": 6000,
+      "extra": {}
+    },
+    {
+      "enabled": true,
+      "name": "DeepSeek",
+      "base_url": "https://api.deepseek.com",
+      "base_url_anthropic": "https://api.deepseek.com/anthropic",
+      "api_format": "openai",
+      "api_key": "",
+      "model": "deepseek-flash",
+      "timeout_ms": 6000,
+      "extra": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    {
+      "enabled": false,
+      "name": "SiliconFlow",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "base_url_anthropic": "",
+      "api_format": "openai",
+      "api_key": "",
+      "model": "Qwen/Qwen3-8B",
+      "timeout_ms": 6000,
+      "extra": {}
+    },
+    {
+      "enabled": true,
+      "name": "MiMo",
+      "base_url": "https://token-plan-cn.xiaomimimo.com/v1",
+      "base_url_anthropic": "https://token-plan-cn.xiaomimimo.com/anthropic",
+      "api_format": "openai",
+      "api_key": "",
+      "model": "mimo-v2.6-flash",
+      "timeout_ms": 6000,
+      "extra": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  ],
+  "local": {
+    "enabled": false,
+    "name": "本地退路",
+    "base_url": "http://127.0.0.1:8080",
+    "base_url_anthropic": "",
+    "api_format": "openai",
+    "api_key": "",
+    "model": "",
+    "timeout_ms": 2000,
+    "extra": {}
+  },
+  "voice": {
+    "note": "后期语音识别/合成配置（主人 2026-11-05 提供，A4 之后另案接入；现役语音链仍走本地 whisper）",
+    "enabled": false,
+    "asr_model": "mimo-v2.5-asr",
+    "tts_models": [
+      "mimo-v2.5-tts",
+      "mimo-v2.5-tts-voiceclone",
+      "mimo-v2.5-tts-voicedesign"
+    ]
+  }
+}

@@ -1,0 +1,309 @@
+# 语音输入
+
+> 目标：**按左 Ctrl 双击（或自定义键 VoiceHotkey）说话 → 识别 → 整理 → 直接上屏**。
+> 本地运行为主（whisper + 4B），云端链可配：整理走 `cloud-llm.conf`、>60s 转写
+> 直走云端（均见 §3），云端失败静默回退本地，不弹错。
+> 安装是用户级的（`~/.local/share/lingxi/voice`），不需要 sudo，也不新增系统包；
+> 不修改/重启正在运行的 llama-server。
+
+## 1. 使用
+
+| 操作 | 行为 |
+|---|---|
+| 任意态 `左Ctrl` **双击**（或自定义键 `VoiceHotkey`，缺省空=不启用） | 空闲时开始录音；录音中单击左 Ctrl 结束并识别（识别中单击=取消）；A24（2026-12-08 主人拍板）：点按版实机易误触改双击、同日改键右 Alt→左 Ctrl（Alt 系高冲突），两端同款同窗（win 侧 conf「语音双击毫秒」可调，Linux 窗 500ms） |
+| `F9` | **语音编辑**：把上一段上屏全文交给 LLM，口述改法后原地替换（详见下方"语音编辑"）；语音会话中 F9 与触发键同效（结束/取消） |
+| Ctrl 点按/双击判定 | 按下→**单独抬起**才算一次干净点按；期间夹其他键（Ctrl 组合）作废且打断连击对；长按自动重复不刷新记账（Win32 repeatCount 首按=1，过滤须 `>1`）。500ms 内两次干净点按=双击开录。Word/Wine、部分编辑器会吃掉 `Alt+Space`（窗口菜单惯例），`Ctrl+Alt+V` 撞"选择性粘贴"——正因撞键，A25（2026-12-10）硬编码备用键撤除、改 `VoiceHotkey` 自定义（缺省空=不启用）。addon 配置 `VoiceCtrlDouble=false` 可关；**纯修饰键转发存在宿主差异**（Shift 可达而 Ctrl 在个别窗口零转发） |
+| `Esc` | 录音/识别中取消，不上屏 |
+| 静音自动停 | **A24 新增（win 现役）**：说话之后的连续静音达到 `LINGXI_VOICE_SILENCE_STOP_MS`（win=2000ms）自动结束录音进入识别——说完即停不必再按键；**没开口永不自动停**（触发后先想再说不误停），Linux 未设该 env=行为不变；阈值 `LINGXI_VOICE_SILENCE_RMS`（默认 0.012） |
+| 录音上限 | 默认 180 秒，到时自动结束并识别（`LINGXI_VOICE_MAX_MS`，封顶 230s）；**超 60 秒的录音最终转写直接走云端 ASR**（平台无显式时长上限，唯一硬限 Base64≤10MB，16k mono WAV ≈234s 触顶），60 秒以内走本地 whisper、云端仅兜底不变 |
+| 状态显示 | **悬浮胶囊**（底部居中，距底 80px）：录音=脉冲点+波形条+计时器+「Esc 取消」；整理=三点指示器+转写逐字浮现；完成=`✓`+整理版刷新；失败=红调胶囊+原因。录音中点胶囊=停止并整理，提示期点击=收起；无扩展时退化为 preedit（`● 转写文本…`） |
+| 上屏 | 识别 + 整理完成后直接 `commitString`；面板文字原地刷新为整理版后淡出。**缺省多行摊开上屏**（2026-11-22 主人实机验收）：整理输出含换行时按段摊开提交（首段立即、其余 40ms/段独立成帧——同帧多笔提交实测只有最后一笔落到应用），行间单独提交换行符（聊天框不触发发送——发送需要真实回车键，这里不发键）；应用不认换行符提交时退化为行拼接，内容仍完整。`input.conf` 写 `语音多行提交 = 0` 退回压平单行（同帧/整段多行的应用侧丢行实测见 USAGE §7b） |
+| 学习/留存 | **语音文本不落盘**（2026-11-05 主人定案）：音频即用即删，文字也只过内存——审计日志与用户记忆对 voice/voice-edit 全跳过，不进个人选词学习；旧版曾入记忆（few-shot 参考段用），已停写并清存量 |
+
+
+**口述标点**（2026-11-02，规则层）：说话时直接说「逗号/句号/顿号/问号/
+感叹号/冒号/分号/换行」，上屏文本自动换成对应符号（如"今天开会逗号讨论
+新功能句号"→"今天开会，讨论新功能。"）；不过 LLM，`LINGXI_VOICE_DICT_PUNCT=0`
+关闭。注意「换行」在多行摊开口径（缺省）下是真换行；写 `语音多行提交 = 0`
+后落成空格。
+
+**常驻 ASR**（2026-11-02，里程碑 8；**2026-11-15 CLI 兜底退役**）：`lingxi-whisper-server`
+常驻 whisper-server @ :9081（桌面开关「灵犀语音LLM」启停），语音转写 0.82s → **0.13s**，是唯一本地转写层；
+服务挂掉/未启动时转写直接落云端识别链（`cloud-asr.conf`），不再起每次重加载
+模型的 whisper-cli（主人拍板退役）。启停：桌面「灵犀语音LLM」双击弹
+菜单，或 `scripts/start-whisper-server.sh`（`--stop` / `--status`）。
+
+**语音编辑**（2026-11-03，里程碑 8 第二批；2026-11-06 N2 动作词表）：语音
+上屏后不满意，按 **F9** 直接说改法（"改正式一点/改短点/列成条目"），LLM
+按指令改写**上一段上屏全文**并**原地替换**（引擎 `deleteSurroundingText`
+删旧 + `commitString` 落新）。对象与安全规则：
+
+- **动作词表**（N2，2026-11-06）：高频口述动作命中固定规范化指令串，小
+  模型输出更稳（未命中走自由指令，行为不变）。已收录：**更正式**（正式
+  一点/书面化）、**更简短**（简洁一点/精简/缩短）、**更口语**（口语化/
+  通俗一点）、**列表化**（分条/列条目）、**翻译成英文**、**翻译成中文**。
+  否定式口述（"不要太正式"）不走词表，按自由指令处理。
+
+- 改写对象 = 本输入框**上一次**的组合/语音上屏全文（改写成功后自动
+  更新为改写结果，可连续改写）；单个标点不算；超过 1000 字暂不支持。
+- **绝不破坏原文**：应用不支持 surrounding text（读不到也删不了）→ 桌面
+  通知 + 不删不落新；光标前文本与改写对象不符（移过光标/删过字）→ 桌面
+  通知"原文已变化，取消改写"。
+- 改写失败（LLM 挂掉/结果不合格）**不回退原文**——明确报"语音改写失败，
+  原文未动"；改写结果是 AI 产物，与普通语音同政策**不落盘**（
+  source=voice-edit，2026-11-05 起审计日志/记忆均跳过）。
+- 协议：`voice_start` 增 `mode:"edit"` + `target`；`F9` 可用 addon 配置
+  `VoiceEditF9=false` 关闭。
+- **静默整理档考察结论**（N2，2026-11-06）：对齐 Fluid Dictation 的
+  "免指令自动去填充词"已由普通听写整理规则 1（删口头语/重复）实现，
+  无需新增档位——现役管线即静默整理形态。
+
+### 1.1 实时悬浮胶囊（V1.4，2026-11；V1.2 大面板重做）
+
+按下热键后，kimpanel 扩展在**屏幕底部居中（距底 80px）**弹出深灰果冻
+胶囊（OpenTypeless 同款思路），随状态平滑变形宽/高（需已应用扩展补丁并
+注销重登；见 §2.1）：
+
+- **录音**：脉冲呼吸点 + 12 根滚动波形条（新采样在最右、历史向左渐隐，
+  滚动峰值归一，弱麦克风也满幅）+ 计时器 `MM:SS` + 「Esc 取消」提示。
+- **整理**：胶囊收缩为文字形态，三点指示器呼吸；流式转写文本逐字浮现
+  （打字机效果，约每 2.2s 一段，`LINGXI_VOICE_PARTIAL_MS`，`0` 关实时文字）。
+- **完成**：`✓` + LLM 整理版原地替换 ASR 文本（快速打字机），1.6s 后收起。
+- **失败**：红调胶囊显示原因，2.4s 后收起。
+- **点击**：录音中点胶囊 = 停止并整理（等同再按一次热键）；完成/失败
+  提示期点击 = 立即收起；其余时刻点击穿透。
+- 胶囊由 `patches/voicePanel.js`（经 `apply-kimpanel-patch.sh` 装入扩展）
+  订阅 server 的 `voice_watch` 事件流实现，除上述两下点击外纯展示层；
+  断线自动重连，中途接入可恢复当前状态。无扩展/classicui 环境下语音
+  功能不受影响。超长文本（>90 字）胶囊内只显示末尾（上屏仍是全文）。
+
+语音模式会吞掉普通按键（防止录音时误输入），但放行 `Ctrl/Alt/Super` 组合键；
+失焦/切走输入法会自动取消，避免把结果上屏到别的窗口。
+
+## 2. 安装与检查
+
+```bash
+cd ~/lingxi
+
+# CUDA 版（本机有 CUDA 13.1；默认 large-v3-turbo-q5_0，唯一本地形态）
+bash scripts/install-voice.sh --cuda
+
+bash scripts/install-voice.sh --check  # 只检查当前运行时/模型/录音后端
+```
+
+脚本做的事（不 sudo、不写系统目录）：
+
+1. 下载 whisper.cpp 1.9.5 源码，用本机 `nvcc` 编译 CUDA 版到
+   `~/.local/share/lingxi/voice/cuda`（不改 llama.cpp、不装系统包）；
+2. 生成 `bin/whisper-cli-cuda` 包装脚本（自检/手工排障用；常驻链用
+   `cuda/bin/whisper-server`，server 侧 CLI 兜底已于 2026-11-15 退役）；
+3. 从 `hf-mirror.com` 下载 ggml 模型到 `~/.local/share/lingxi/voice/models/`；
+4. 写 `voice.json`（现役消费字段=model），并用 1 秒静音自检。
+
+> **CPU whisper 能力已整体移除**（2026-11-22 拍板，性价比差；`voice/pkg`
+> 解包与 CPU 包装已删）——无 GPU/本地运行时不可用时，转写自动走云端识别链
+> （`cloud-asr.conf`），无需本地运行时。
+
+现役模型 `large-v3-turbo-q5_0`（`--model NAME` 可指向任意 ggml 模型文件）：
+
+| `--model` | 大小 | 本机 CUDA 5s 语音 | 说明 |
+|---|---|---|---|
+| `large-v3-turbo-q5_0`（默认） | ~547MB | **~0.9s**（峰值 +1.0GB 显存） | 准确率最好，现役 |
+
+换模型后重启 `lingxi-server`：
+
+```bash
+pkill -x lingxi-server   # addon 下次查询自动拉起
+```
+
+### 2.1 显存与输入法专用大模型
+
+- **现状（2026-11-02 定局，见 AI_PLAN §3.3）**：35B 已退役，灵犀 LLM 用
+  4B-Q4+MTP @ :8080（`scripts/start-llama-ab.sh` 管理；
+  2026-11-03 起过 `scripts/gpu-gate.sh` 门槛——只认 4060 Ti 且显存 ≥4GiB，
+  没插卡/显存不足不启动），
+  whisper 用 CUDA `large-v3-turbo`；整卡约 3.5GiB（4B 3.1 + whisper 峰值 1.0）。
+  回滚 35B：直接用桌面 Qwen3.6 开关（`~/models/Qwen3.6-35B-A3B.sh`，同 :8080）。
+- 历史显存账（35B 时代，退役前）：Q3_K_XL（ncm12）占 ~12.4GiB，whisper 峰值
+  再增 ~1.0GB，4060 Ti 16GB 只剩 ~2.6GiB——退役后 4B 形态整卡 ~3.5GiB（见上）。
+- 桌面快捷方式“灵犀输入法 LLM”双击弹菜单（`menu` 子命令，约 3 秒就绪）；
+  35B 走 Qwen3.6 桌面开关。
+- 确认：`nvidia-smi` 看占用，`curl 127.0.0.1:8080/health` 看模型就绪。
+
+### 2.2 Windows 侧本地 ASR（A24，2026-12-08 部署）
+
+- **形态**：whisper.cpp Vulkan 核显版（AMD Radeon 860M iGPU；NPU 无 ggml
+  后端不可用、CUDA 无 NVIDIA 不适用）。构建配方：whisper.cpp v1.9.6 源码 +
+  MSVC 2022 BuildTools + CMake `-DGGML_VULKAN=ON` + LunarG Vulkan SDK
+  （glslc/loader/headers；SDK Windows 版只有 GUI 安装器，headless 会被
+  固定确认点卡死）。产物 6 件（whisper-server.exe + ggml*.dll + whisper.dll）
+  部署 `%LOCALAPPDATA%\lingxi\voice\whisper\bin\`，模型
+  `models\ggml-large-v3-turbo-q5_0.bin`（hf-mirror，与 Linux 同源同款）。
+- **拉起**：两处共用同一幂等函数 `_ensure_whisper_server`（`GET /health`
+  已通即跳过；参数与 Linux 同款 `-m 模型 --host 127.0.0.1 --port 9081 -l zh`，
+  日志 `voice\whisper\whisper-server.log`）——①IME 引擎 prewarm 后台线程；
+  ②**开机自启**（2026-12-08 主人拍板）：HKCU Run 项 `LingxiWhisper` →
+  pythonw 无窗执行 `%LOCALAPPDATA%\lingxi\voice\start-whisper.py`（launcher
+  只做 import + 调 `_ensure_whisper_server`，参数/判定零漂移；拉起后本进程
+  即退、whisper 常驻）。exe+模型齐备才注入
+  `LINGXI_VOICE_ASR_SERVER_URL`——缺一即 ≤60s 直接云端链（win 退化态）。
+  挂了不自救：转写失败自动落云端链（与 Linux 停服语义一致），下次登录/IME
+  重启恢复。进程内防双拉（Lock+30s 在途节流）同日落地——仅靠 health 幂等
+  曾双实例同占 :9081（模型白载两份）。
+- **实测**：`using Vulkan0 backend`（fp16+matrix cores）；13.1s 音频转写
+  1239ms。云端链=`cloud-asr.conf`（模型 mimo-v2.5-asr，chat/completions
+  +input_audio 官方同款协议）。
+
+## 3. 配置（环境变量，server 侧）
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `LINGXI_VOICE_DISABLED` | 未设 | `=1` 整体关闭语音（纯拼音行为不变） |
+| `LINGXI_VOICE_ASR_MODEL` | `voice.json` 的 `model` | whisper-server 加载的模型路径（启动器读取：env > `voice.json` > 默认 large-v3-turbo） |
+| `LINGXI_VOICE_ASR_TIMEOUT_MS` | `25000` | 单次 ASR 超时 |
+| `LINGXI_VOICE_RECORD_DEVICE` | 默认输入设备 | `parec -d` / `arecord -D` 的设备名 |
+| `LINGXI_VOICE_MAX_MS` | `180000` | 最长录音，到时自动结束（封顶 230s：云端 ASR 唯一硬限 Base64≤10MB，16k mono WAV ≈234s 触顶）；**录音超 60s 最终转写直接走云端**（配 60s 超时下限），60s 以内本地 whisper、云端仅兜底 |
+| `LINGXI_VOICE_MIN_MS` | `300` | 低于此长度判“录音太短” |
+| `LINGXI_VOICE_SILENCE_STOP_MS` | `0`（关） | A24 静音自动停（win 默认注入 `2000`）：说话之后的连续静音达此时长自动结束录音进入识别；**没开口永不计时**（触发后先想再说不误停），Linux 未设=不启 |
+| `LINGXI_VOICE_SILENCE_RMS` | `0.012` | 静音自动停的 0..1 归一 PCM RMS 判定阈值（16-bit PCM 按 `rms / 32768.0` 归一） |
+| `LINGXI_VOICE_LLM_URL` | `LINGXI_LLM_URL` / `http://127.0.0.1:8080` | 整理用的 LLM 端点（代码默认 8080，environment.d 亦指 4B @8080）；可独立指云端 OpenAI 兼容 API（`https://` 完整端点地址，路径写法见 USAGE §4）——**语音整理走云端推荐形态**（12s 预算对云端延迟无压力） |
+| `LINGXI_VOICE_LLM_API_KEY` | `LINGXI_LLM_API_KEY` | 整理端点鉴权 key；非空即带 `Authorization: Bearer` 头并走系统 curl 传输，云端失败静默回退 ASR 原文 |
+| `LINGXI_VOICE_LLM_MODEL` | `LINGXI_LLM_MODEL` | 整理请求体 `model` 字段；**云端 API 必填**（如 `mimo-v2.6-flash` / `deepseek-flash`），未配置不带该键 |
+| `LINGXI_VOICE_LLM_CHAIN` | `~/.config/lingxi/cloud-llm.conf` | 云端**兜底链文件**：按节列平台（名称/地址/模型/key/超时），整理与 F9 改写按序兜底，本地 4B 收尾；文件有效时取代 `LINGXI_VOICE_LLM_URL`。每次调用前现读，改文件保存即生效。桌面快捷方式"灵犀云端模型配置"可直接编辑（见 USAGE §4） |
+| `LINGXI_VOICE_LLM_TIMEOUT_MS` | `12000` | 整理超时；失败回退 ASR 原文 |
+| `LINGXI_VOICE_LLM_DISABLED` | 未设 | `=1` 只用 ASR，不做 LLM 整理（调试/降级） |
+| `LINGXI_VOICE_PARTIAL_MS` | `2200` | 录音中流式转写间隔（毫秒）；`0` 关闭实时转写，只留波形/状态。累积超 30s 后暂停流式等最终结果 |
+| `LINGXI_VOICE_KEEP_WAV` | 未设 | `=1` 保留临时 WAV（排障；默认识别后删除） |
+| `LINGXI_VOICE_DIR` | 未设 | 覆盖语音数据根目录（默认 `~/.local/share/lingxi/voice`——whisper 安装与 ggml 模型都在其下，install-voice.sh 同步认它）；换机/多套模型并存测试用 |
+| `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh` |
+| `LINGXI_VOICE_ASR_CLOUD` | `~/.config/lingxi/cloud-asr.conf` | 云端**语音识别兜底链**（同款节格式，桌面快捷方式可编辑）：本地 whisper server 失败（或未配置本地服务）后按序上云（MiMo `mimo-v2.5-asr` 等 OpenAI `input_audio` 形态，实测可用）；未配置本地服务但有此链时语音仍可用（启用门放宽，直接走云）。**录音超 60s 最终转写直接走本链**（跳过本地，60s 超时下限）。只进最终转写，不进流式增量（防云端调用费） |
+| `LINGXI_VOICE_DICT_PUNCT` | 开 | `=0` 关闭口述标点映射（"逗号/句号/问号/换行"等 → 符号，规则层不过 LLM） |
+| `LINGXI_VOICE_PY_GUIDE` | 关 | `=1` 整理 prompt 附转写逐字读音——S2 拼音引导 **4B 实测否决**（同音 0/4 且整理变保守，读音与错字自洽零信息量），存档复现用；正解 = whisper n-best 另排期（history/AI-S2-PYGUIDE.md（git 历史）） |
+| `LINGXI_VOICE_POST_FIX` | 关 | `=1` 开启上屏前**先检后纠**门（N3）：词面覆盖率检（可疑段落）→ LLM 同音纠错 → 接受条件全过才用（长度比/改动数/覆盖率严格提升），任一不过**保留原文**；干净语料误纠=0 已 bench 验收（history/AI-N3-POSTFIX.md（git 历史）） |
+
+`LINGXI_VOICE_RECORD_CMD` 是测试注入：用 `sh -c` 执行自定义录音命令，
+stdout 必须是 16kHz/单声道/s16le raw。日常不需要设置。
+
+本机默认输入设备是 USB Newmine 时曾出现录到全零（硬件静音）；语音会明确报
+“麦克风没有采集到声音”。可先查设备，再指定：
+
+```bash
+pactl list short sources
+LINGXI_VOICE_RECORD_DEVICE=alsa_input.pci-0000_00_1f.3.analog-stereo \
+  ~/.local/bin/lingxi-server
+```
+
+设置后需让 addon 重连（kill server 或重启 fcitx5）。若希望 addon 自动拉起的
+server 也继承，把变量写进 `~/.config/environment.d/90-input-method.conf`
+（登录期生效，需注销重登）或直接把 PipeWire 默认输入源设对。
+
+## 4. 数据流与代码
+
+```text
+左 Ctrl 双击 / 触发键
+  → addon: voice_start（短 IPC）→ server 启动 parec/arecord（setsid 独立进程组）
+  → 录音期间 reader 线程逐块(~64ms)：
+      算 RMS 电平 → 广播 {"type":"level"}；每 ≥PARTIAL_MS 对累积 PCM 快照跑一次
+      whisper-server → 清洗 → {"type":"partial"}（流式转写）
+  → 悬浮面板（voice_watch 长连接）收到 level/partial → 波形跳动 + 打字机文字
+  → 单击左 Ctrl / 触发键
+  → addon: voice_stop（短 IPC）→ server 结束录音、写临时 WAV、起识别线程
+  → whisper-server（:9081 唯一本地层）→ 清洗文本（去空白/标记/中文间空格，静音幻觉过滤）
+    （服务挂掉/未配置 → 云端识别兜底链，2026-11-15 CLI 兜底退役）
+  → llama-server /v1/chat/completions（本机已有，普通 HTTP，不动进程）
+  → 广播 {"type":"final"} → 面板整理版原地刷新；addon 每 120ms voice_poll，
+    ready 后 commitString（语音文本不落盘：审计/记忆均跳过）→ {"type":"idle"} → 面板淡出
+```
+
+`voice_watch` 事件流（一行一个 JSON，长连接、30s 心跳、断线由订阅方重连）：
+`{"type":"phase","phase":"recording|processing","partial":"…","max_ms":180000}`（注册时补发当前状态快照；recording 事件带 `max_ms`=LINGXI_VOICE_MAX_MS，preedit/胶囊据此显示「已讲/上限」时长徽标；改写会话另有 `"mode":"edit"`）、
+`{"type":"level","rms":…}`、`{"type":"partial","text":"…"}`、
+`{"type":"final","text":"…","raw":"…","llm_used":…}`、
+`{"type":"error","error":"…"}`、`{"type":"idle"}`、`{"type":"ping"}`。
+
+`voice_poll` 响应同样带 `elapsed_ms`（已讲）与 `max_ms`（上限）；addon 在
+recording 态整秒变化时刷新 preedit，拼出「● 录音中… 0:12/1:00（…）」。
+
+| 文件 | 职责 |
+|---|---|
+| `server/src/voice.rs` | 录音进程/状态机/ASR/清洗/LLM 整理/静音检测/电平/流式转写/事件广播 |
+| `server/src/protocol.rs` | `voice_start`/`voice_stop`/`voice_poll`/`voice_cancel`/`voice_watch` |
+| `addon/lingxi-addon.cpp` | 左 Ctrl 双击 / VoiceHotkey 自定义热键、preedit 状态（含流式转写截断版）、轮询定时器、上屏/取消 |
+| `addon/ipc_client.*`、`addon/lxjson.*` | 语音 IPC 客户端与 JSON 解析 |
+| `patches/voicePanel.js` | 悬浮面板（波形/打字机/整理刷新）；由 apply 脚本装入扩展并挂载 |
+| `scripts/install-voice.sh` | 用户级 ASR 运行时（CUDA 唯一形态）+ 模型安装/自检 |
+| `~/models/Qwen3.6-35B-A3B.sh` | 35B Qwen3.6 开关 |
+| `scripts/e2e_ibus_test.py` | 语音 E2E（假 ASR，验证左 Ctrl 双击 / VoiceHotkey→partial→watch→上屏→日志→取消） |
+
+状态机：`Idle → Recording → Processing → Ready/Error →（poll 取走）Idle`。
+`Ready/Error` 只交付一次；`cancel` 通过 generation 让在途结果失效。
+
+## 5. LLM 整理规则
+
+- 提示词要求：删口头语与语气词（嗯/呃/啊/那个/就是说/吧/啦/呀/嘛，无论句子长短一律删，问句「吗」保留）、补标点、用简体、纠正明显
+  同音错字、保持原意、不扩写；V1.2 起（参考 Typeless）另加三条：
+  1. **自我纠正只保留最终说法**（说了“不对，我是说明天”只留“明天”）；
+  2. **口述步骤/列表结构化**为分行编号列表（换行原样上屏）；
+  3. **中英混说保留英文原文**，不翻译。
+- 输出校验：非空、中文输入必须有中文、长度在原文 1/4～2 倍+30 字内
+  （下限从 1/3 放宽——自我纠正会自然删减；多行输出按去换行文本计长）、
+  拒绝“抱歉/无法完成/作为 AI”等解释性输出。
+- 任何失败（超时、连接失败、垃圾输出）**回退 ASR 原文**，不丢失用户说的话。
+- 与逐键重排（A9）共用同一个 llama-server；语音请求超时更长（12s），
+  不会修改/重启 llama-server。
+
+## 6. 测试
+
+```bash
+cargo test                                   # 含 voice 单测（假录音/假 ASR/假 LLM/事件流/编辑改写）
+(cd addon/build && ctest --output-on-failure) # 含 voice JSON/IPC（partial 字段）
+python3 scripts/e2e_ibus_test.py --respawn   # 153 项通过（:8080 在线全量，2026-12-08 合并轮），含左 Ctrl 双击 / Alt+Space→partial→watch→上屏→Esc 取消
+                                             # 与 P4b 语音编辑组（替换/拒改红线/连续改写等 8 项）
+```
+
+E2E 的语音段替换 `lingxi-server` 的 `LINGXI_VOICE_*` 环境，用假 ASR 和 1 秒
+随机 PCM，不依赖麦克风/模型；结束时恢复默认 server。状态文件（学习/打点）
+全程 /tmp 隔离，跑前无需备份（收尾按 environment.d 恢复生产环境）。
+
+真实链路可以这样无回声验证（PipeWire null sink 的数字回环）：
+
+```bash
+pactl load-module module-null-sink sink_name=lingxi_voice_test
+pkill -x lingxi-server
+LINGXI_VOICE_RECORD_DEVICE=lingxi_voice_test.monitor ~/.local/bin/lingxi-server &
+# 另开：双击左 Ctrl 后播放 /tmp/zh-wav/1.wav，再单击左 Ctrl，等上屏
+```
+
+## 7. 已知限制（v1.2）
+
+- 半流式：面板文字约每 2.2s 成段刷新（非逐字流式）；CUDA large-v3-turbo
+  实测 5s 语音从按结束到上屏约 1.5–3s（ASR ~0.8s + 整理 ~0.6s + 轮询开销）。
+- 流式 partial 仍是一段一推理；单次转写已走常驻 whisper-server（:9081，
+  0.13s），服务挂掉转写落云端识别链（CLI 兜底已退役，见 §1 常驻 ASR）。
+- 流式转写与 llama-server 共享 GPU：语音期间重排会稍慢（in-flight 串行 +
+  8s 短超时防抢占最终转写；`LINGXI_VOICE_PARTIAL_MS=0` 可关）。
+- 累积超 30s 后暂停流式转写（全量推理变慢），只留波形等最终结果。
+- CUDA 版首次安装需编译（约 3–8 分钟），依赖本机 CUDA toolkit；无 GPU/本地
+  运行时不可用时转写自动走云端识别链（CPU whisper 已于 2026-11-22 移除）。
+- 显存余量取决于 llama 模型：现役 4B + large-turbo 整卡 ~3.5GiB；换更大
+  llama（35B 形态曾 ~13.4GiB）后 whisper 放不下显存，语音自动落云端识别链。
+- 列表化整理输出含换行：多数编辑框正常，聊天框可能把 `\n` 当发送，实测为准。
+- 默认只输出一段纯文本（无分段编辑/候选确认）；识别错字可上屏后按 F9 用
+  语音编辑改写，或手动改。
+- 语音编辑（F9）改写对象是"上一段上屏全文"：Wayland 下无通用选区捕获 API，
+  真"选中一段再改"语义留 v2（剪贴板桥/应用协作评估）；改写对象超 1000 字
+  暂不支持。
+- 默认输入设备若静音会明确报错；不会自动切换设备。
+- 语音文本不进个人学习（没有拼音配对信号），也不落盘（2026-11-05 主人
+  定案：审计日志/用户记忆全跳过，只过内存）；如需“说得越多越准”，需要
+  另做语音 n-gram/领域词学习且须显式 opt-in 存储，不在 v1 范围。
+
+## 8. 排障：悬浮面板
+
+| 症状 | 原因 | 处理 |
+|---|---|---|
+| 按热键只有 preedit、无面板 | 扩展补丁未装/未重登 | `bash scripts/apply-kimpanel-patch.sh` 后**注销重登**（GNOME 50 会话内换不掉扩展 JS） |
+| 面板出现但无波形/文字 | server 未开流式（`LINGXI_VOICE_PARTIAL_MS=0`）或麦克风静音 | 查环境变量；看 server 日志；`pactl list short sources` |
+| 面板一直不消失 | 订阅流卡住 | 重启 fcitx5/lingxi-server 即恢复；面板自身有 30s 心跳兜底 |
+| 点胶囊没反应 | 只在录音中（=停止并整理）与完成/失败提示期（=收起）响应点击 | 属预期；整理等待期想取消用 `Esc` 或热键 |
+| 想关掉面板 | — | `--uninstall` 扩展补丁，或忽略（无语音时面板不出现） |
