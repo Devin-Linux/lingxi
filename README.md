@@ -249,6 +249,17 @@ python3 scripts/e2e_c1_config_test.py        # C1 addon 配置化专项 7/7
 - 完整清单与排障见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)、
   [docs/INSTALL.md](docs/INSTALL.md)。
 
+## 赞助
+
+灵犀拼音是业余时间打磨出来的项目，代码永远 GPL-3.0 开源，功能不受赞助影响。
+如果它帮你翻到了想要的字、打字顺手了一点，可以请我喝杯咖啡 ☕：
+
+| 微信 | 支付宝 |
+|---|---|
+| <img src="docs/sponsor/wechat.png" width="220" alt="微信收款码"> | <img src="docs/sponsor/alipay.png" width="220" alt="支付宝收款码"> |
+
+每一份心意都是「越用越顺手」的燃料，谢谢 🦐
+
 ## 许可
 
 本项目以 [GPL-3.0](LICENSE) 发布（Copyright © 2026 dw）。欢迎使用、修改与再分发；
