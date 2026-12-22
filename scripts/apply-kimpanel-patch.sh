@@ -223,9 +223,12 @@ block = """
 /* A29（2026-12-23）：胶囊形态对齐 win _VoiceCapsule（12-21 收敛版）——
    近黑平涂底 #1C1C1E、主文本 #E7E5E5、副文本 #98989E、波形条 #D8D8DC、
    话筒钮 #48484A、错误红 #FF6B6B（唯一功能色）；录音=果冻形全圆端
-   （999px），整理/错误=12px 圆角文字卡；完成即收无 ✓（done 态已撤）。 */
+   （999px），整理/错误=12px 圆角文字卡；完成即收无 ✓（done 态已撤）。
+   A29 修复轮（12-23 主人对比图「后面空了很多、不协调」）：撤估宽改自然
+   宽后，字号/间距/波形区按 win 比例上调（正在听 11.5pt 加粗、波形区
+   109px、行距 10px），录音胶囊收口贴内容不留尾随空白。 */
 .lingxi-capsule {
-    spacing: 8px;
+    spacing: 10px;
     background-color: rgba(28, 28, 30, 0.97);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 999px;
@@ -246,10 +249,11 @@ block = """
 }
 .lingxi-capsule-listen {
     color: #e7e5e5;
-    font-size: 10.5pt;
+    font-size: 11.5pt;
+    font-weight: bold;
 }
 .lingxi-capsule-recrow {
-    spacing: 8px;
+    spacing: 10px;
 }
 .lingxi-capsule-bars {
     spacing: 3px;
@@ -260,13 +264,13 @@ block = """
     background-color: rgba(216, 216, 220, 0.95);
 }
 .lingxi-capsule-timer {
-    color: #98989e;
-    font-size: 9.5pt;
+    color: #d0d0d5;
+    font-size: 10pt;
     font-family: monospace;
 }
 .lingxi-capsule-hint {
-    color: rgba(152, 152, 158, 0.75);
-    font-size: 9pt;
+    color: rgba(152, 152, 158, 0.8);
+    font-size: 9.5pt;
 }
 .lingxi-capsule-label {
     color: #98989e;

@@ -106,7 +106,11 @@
   自适应/完成即收无 ✓/错误 ✗ 红卡 2s；撤 12-05 恒高单行拍板）；②文本框
   零提示（「直接语音胶囊就够了」）——server `panel` 标志（面板在线 =
   voice_watch 订阅者非空，start/stop/poll 均携带）使面板在线时会话态
-  preedit 全让胶囊、缺席才 preedit 兜底（详见 FEATURES A29）。
+  preedit 全让胶囊、缺席才 preedit 兜底（详见 FEATURES A29）。同日：
+  **A29 修复轮**——主人两端对比图反馈录音胶囊右侧空一大截：根因=布局
+  常量估宽（~405px）经 `Math.max` 恒压过自然宽，撤估宽改
+  `get_preferred_width` 自然宽收紧（错误卡同改）；字号/波形区按 win
+  比例上调（详见 VOICE §1.1）。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；同日修复轮
   +1=Ready 限期；22 日 A28 语音对齐轮
