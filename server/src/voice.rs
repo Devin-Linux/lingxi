@@ -1022,6 +1022,10 @@ impl Shared {
                 return Some(p);
             }
         }
+        // PATH 查找仅 unix（which 助手 unix-only；win 无 server 侧助手，
+        // 查找恒 None，走设计内「缺失 → Ready 直投」降级——win 编辑窗由
+        // 前端 PIME 模块实现，不经 server launch_editor）
+        #[cfg(unix)]
         if let Some(p) = which("lingxi-voice-editor") {
             return Some(p);
         }
