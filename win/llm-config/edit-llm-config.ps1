@@ -906,8 +906,6 @@ $xamlStr = @'
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="cleanupStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,6,0,0"
-                           Text="断网无需整理：全部失败自动上屏语音原文（2026-12-21 拍板撤本地整理退路）。新平台在「模型配置」页新增（填「整理模型」列）后此处勾入。"/>
               </StackPanel>
             </Border>
 
