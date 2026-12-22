@@ -236,7 +236,9 @@ server 也继承，把变量写进 `~/.config/environment.d/90-input-method.conf
     助手 Enter → {"op":"voice_confirm"} → Ready → addon poll 交付 commitString
     到确认时刻前台（目标 IC 选取排除编辑窗自身，见 §1 上屏行）；Esc →
     voice_cancel → Idle；助手异常退出 → Error「编辑窗
-    已关闭，未上屏」。关闭/降级路径 = 广播 {"type":"final"} 直投（原链路）
+    已关闭，未上屏」；Ready 无人取件（addon 轮询链断）8s 限期归 Idle，
+    文本就地丢弃不落盘（2026-12-23 楔死自愈）。关闭/降级路径 = 广播
+    {"type":"final"} 直投（原链路）
   → 广播 {"type":"final"} → 面板整理版原地刷新；addon 每 120ms voice_poll，
     ready 后 commitString（语音文本不落盘：审计/记忆均跳过）→ {"type":"idle"} → 面板淡出
 ```
@@ -335,3 +337,4 @@ LINGXI_VOICE_RECORD_DEVICE=lingxi_voice_test.monitor ~/.local/bin/lingxi-server 
 | 点胶囊没反应 | 只在录音中（=停止并整理）与完成/失败提示期（=收起）响应点击 | 属预期；整理等待期想取消用 `Esc` 或热键 |
 | 想关掉面板 | — | `--uninstall` 扩展补丁，或忽略（无语音时面板不出现） |
 | 编辑窗不弹/报「编辑窗已关闭，未上屏」 | 助手崩溃/取焦失败 | 查 `~/.local/state/lingxi/voice-editor.log`（server 落的助手 stderr，含 `editor: shown` 面包屑；>1MiB 启动时自动截断）；A28 首版=gi 版本钉序 bug（Gdk 裸 import 撞 gir1.2-gtk-4.0）已修 |
+| Enter 后文本不落目标窗 / 状态区卡「语」+ 打不了字 | 跨 IC reset 曾杀全局轮询链（2026-12-23 实机楔死根因：任何其他窗口的焦点事件 reset 都会 cancelVoicePoll——会话发起 IC 卡死 recording 吞键、server 无人取件独走 ready） | 已修（reset 全局链按会话归属门控 + keyEvent 断链看门狗 5s 按键即强制收场 + server Ready 无人取件 8s 限期归 idle）；取证查 `~/.local/state/lingxi/voice-addon.log`（addon 落的链路面包屑，>256KiB 自动截断） |

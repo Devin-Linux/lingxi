@@ -51,12 +51,15 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -67,6 +70,30 @@ static long steadyMs(void) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+/// 语音链路取证面包屑（2026-12-23 实机断链排查引入，常驻）：追加写
+/// $XDG_STATE_HOME/lingxi/voice-addon.log（缺省 ~/.local/state），与 server
+/// 侧 voice-editor.log 同目录；>256KiB 打开时截断。调用点只记状态迁移，
+/// 稳态轮询靠去重不刷屏。取证不反噬主线程：打开失败静默，单次 write。
+static void voiceTrace(const std::string &what) {
+    const char *xdg = getenv("XDG_STATE_HOME");
+    std::string dir =
+        (xdg && *xdg) ? xdg
+                      : std::string(getenv("HOME") ? getenv("HOME") : "") +
+                            "/.local/state";
+    if (dir.empty()) return;
+    const std::string path = dir + "/lingxi/voice-addon.log";
+    struct stat st {};
+    if (::stat(path.c_str(), &st) == 0 && st.st_size > 256 * 1024)
+        ::unlink(path.c_str());
+    FILE *f = fopen(path.c_str(), "a");
+    if (!f) return;
+    struct timespec ts {};
+    clock_gettime(CLOCK_REALTIME, &ts);
+    fprintf(f, "[%ld.%03ld] %s\n", static_cast<long>(ts.tv_sec),
+            static_cast<long>(ts.tv_nsec / 1000000), what.c_str());
+    fclose(f);
 }
 
 // fcitx5 标点模块 API（fcitx5-chinese-addons/modules/punctuation/punctuation_public.h）。
@@ -498,6 +525,9 @@ private:
     void commitMultilineSpread(InputContext *ic, const std::string &text);
     /// 轮询 server 语音状态；ready 时上屏、error 时短暂显示原因。
     void pollVoice(InputContext *ic);
+    /// 断链强制收场（keyEvent 看门狗用）：server 会话取消 + 本地全清 +
+    /// StatusArea 刷新；调用方随后按普通键处理当前按键（不吞）。
+    void recoverVoice(InputContext *ic, LingxiState *state);
     /// 录音/识别/错误状态显示在 preedit（客户端不支持内联时走候选窗上方）。
     void updateVoicePanel(InputContext *ic);
     /// 编辑窗确认中清空 preedit（2026-12-22 确认制：状态归助手窗，win 同款）。
@@ -515,6 +545,11 @@ private:
     /// 首选候选：编辑窗自己是 GTK 客户端，退场前会占住 mostRecent，直接
     /// 取 mostRecent 会把文本 commit 进已隐藏的编辑窗（实机首测踩坑）。
     InputContext *confirm_ic_ = nullptr;
+    /// 最近一次语音 poll 完成（收到应答，ok 与否都算）的 steadyMs。
+    /// keyEvent 断链看门狗用它识别轮询链死亡（见 recoverVoice）。
+    uint64_t voice_last_poll_ms_ = 0;
+    /// 取证面包屑去重（连续相同行不重复写，见 voiceTrace）。
+    std::string voice_trace_last_;
 
     // ---- §3.4 部署健壮性: server 握手/词典健康探测 ----
     /// 首次查询后（first=true）与候选连续 kHealthEmptyStreak 次为空时
@@ -1185,9 +1220,13 @@ void LingxiEngine::startVoice(InputContext *ic) {
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "语音输入未启用" : r.error;
         updateVoicePanel(ic);
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+        voiceTrace("start refused: " + state->voice_error);
         armVoicePoll(2500);
         return;
     }
+    voice_last_poll_ms_ = static_cast<uint64_t>(steadyMs());
+    voiceTrace("start ic=" + ic->program());
     state->voice = true;
     state->voice_edit = false; // 普通听写会话（F9 编辑会话在 startEditVoice 里置位）
     state->voice_phase = "recording";
@@ -1215,9 +1254,12 @@ void LingxiEngine::stopVoice(InputContext *ic) {
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "结束录音失败" : r.error;
         updateVoicePanel(ic);
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+        voiceTrace("stop fail: " + state->voice_error);
         armVoicePoll(2500);
         return;
     }
+    voiceTrace("stop ok");
     state->voice_phase = "processing";
     updateVoicePanel(ic);
     armVoicePoll(120);
@@ -1230,6 +1272,7 @@ void LingxiEngine::cancelVoice(InputContext *ic) {
     confirm_ic_ = nullptr;
     cancelVoicePoll();
     if (state->voice) client_.voiceCancel();
+    voiceTrace("cancel ic=" + ic->program());
     state->voice = false;
     state->voice_edit = false;
     state->voice_phase.clear();
@@ -1578,15 +1621,28 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     const std::string focus =
         state->voice_phase == "confirming" ? confirm_target_ : std::string();
     auto r = client_.voicePoll(focus);
+    voice_last_poll_ms_ = static_cast<uint64_t>(steadyMs());
     if (!state->voice) return; // 请求期间被 Esc 取消
     // 编辑窗开关随 poll 刷新（input.conf 热读，300ms 节流；reset 存活判定用）
     state->voice_editor = r.editor_commit;
+    {
+        // 取证面包屑：状态变化才落一行（稳态 120ms 轮询不刷屏）
+        const std::string line =
+            "poll ok=" + std::string(r.ok ? "1" : "0") + " r=" + r.state +
+            " phase=" + state->voice_phase + " voice=" +
+            (state->voice ? "1" : "0") + " ic=" + ic->program();
+        if (line != voice_trace_last_) {
+            voice_trace_last_ = line;
+            voiceTrace(line);
+        }
+    }
     if (!r.ok) {
         cancelVoicePoll();
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "引擎未连接" : r.error;
         updateVoicePanel(ic);
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         armVoicePoll(2500);
         return;
     }
@@ -1629,12 +1685,15 @@ void LingxiEngine::pollVoice(InputContext *ic) {
             confirm_ic_ = nullptr;
         }
         voiceIc_ = nullptr; // 会话结束，轮询不再需要绑定 IC
+        voiceTrace(std::string("deliver ") + (from_confirm ? "confirm" : "direct") +
+                   " -> ic=" + ic->program());
         if (r.text.empty()) {
             cancelVoicePoll();
             state->voice = false;
             state->voice_phase = "error";
             state->voice_error = "没有识别到语音";
             updateVoicePanel(ic);
+            ic->updateUserInterface(UserInterfaceComponent::StatusArea);
             armVoicePoll(2500);
             return;
         }
@@ -1676,6 +1735,8 @@ void LingxiEngine::pollVoice(InputContext *ic) {
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "识别失败" : r.error;
         updateVoicePanel(ic);
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+        voiceTrace("poll error: " + state->voice_error);
         armVoicePoll(2500);
         return;
     }
@@ -1687,6 +1748,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase.clear();
         updatePanel(ic);
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         return;
     }
     if (r.state == "confirming") {
@@ -1721,6 +1783,25 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     }
     state->voice_last_s = now_s;
     armVoicePoll(120);
+}
+
+/// 断链强制收场（keyEvent 看门狗用，2026-12-23）：server 会话取消 + 本地
+/// 全清 + 状态区刷新。调用方随后按普通键处理当前按键（不吞）。
+void LingxiEngine::recoverVoice(InputContext *ic, LingxiState *state) {
+    voiceTrace("watchdog: poll 链断 5s，强制收场 ic=" + ic->program());
+    client_.voiceCancel();
+    cancelVoicePoll();
+    voiceIc_ = nullptr;
+    confirm_target_.clear();
+    confirm_ic_ = nullptr;
+    voice_last_poll_ms_ = 0;
+    state->voice = false;
+    state->voice_edit = false;
+    state->voice_phase.clear();
+    state->voice_error.clear();
+    state->voice_partial.clear();
+    updateVoicePanel(ic);
+    ic->updateUserInterface(UserInterfaceComponent::StatusArea);
 }
 
 void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
@@ -1839,20 +1920,34 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
     //   是说话间隙常态，吞键=下句输入整段消失）；
     // - confirming：全部放行（取消/确认归编辑窗，Esc 是编辑窗的键）。
     if (state->voice) {
-        if (state->voice_phase == "confirming") return;
-        if (!event.isRelease() && sym == FcitxKey_Escape) {
+        // 断链看门狗（2026-12-23 实机楔死回归网）：会话里 poll 每 120ms
+        // 必达；5s 内一次 poll 都没完成 = 轮询链已死（跨 IC reset 杀链类
+        // 事故）。按键能进到这里恰好证明主线程活着——就地强制收场并让本键
+        // 落回正常组合处理，用户无需重启 fcitx5 即可脱困。
+        if (voice_last_poll_ms_ &&
+            static_cast<uint64_t>(steadyMs()) - voice_last_poll_ms_ > 5000) {
+            recoverVoice(ic, state);
+        }
+        if (!state->voice) {
+            // 已被看门狗收场：落到下方正常组合逻辑（本键不吞）
+        } else if (state->voice_phase == "confirming") {
+            return;
+        } else if (!event.isRelease() && sym == FcitxKey_Escape) {
             cancelVoice(ic);
             event.filterAndAccept();
             return;
-        }
-        if (state->voice_phase != "recording") return; // processing 放行
-        if (key.states().testAny(
-                KeyStates(KeyState::Ctrl) | KeyState::Alt | KeyState::Super)) {
+        } else if (state->voice_phase != "recording") {
+            return; // processing 放行
+        } else if (key.states().testAny(
+                       KeyStates(KeyState::Ctrl) | KeyState::Alt |
+                       KeyState::Super)) {
+            return;
+        } else if (event.isRelease()) {
+            return;
+        } else {
+            event.filterAndAccept();
             return;
         }
-        if (event.isRelease()) return;
-        event.filterAndAccept();
-        return;
     }
 
     // 普通按键出现即清掉上一轮的语音错误提示（不打断新的组合）
@@ -2380,18 +2475,35 @@ void LingxiEngine::reset(const InputMethodEntry &, InputContextEvent &event) {
     //   归宿（正是确认制要解决的丢字场景；编辑窗弹窗夺焦本身也走这里）。
     //   只作废本地组合，不动语音状态与轮询链（voiceIc_ 绑定发起 IC 继续
     //   打到 server）。
+    // 2026-12-23 实机楔死根因（上屏落空 + 吞键 + 图标卡「语」三症状同源）：
+    // reset 在**任何**输入上下文的焦点事件上都会触发——本 IC 无会话时
+    // （voice=false）keep_voice 恒 false，旧代码照样 cancelVoicePoll()，把
+    // **别的 IC 上存活会话**的常驻轮询定时器杀掉：发起 IC 卡死 recording
+    // （吞键 = 打不了字、状态区卡「语」），server 侧无人取件独走 ready。
+    // 全局链操作（voiceCancel/杀轮询定时器）一律以「本 IC 是否会话发起方」
+    // 门控；非会话 IC 的 reset 只清本 IC 瞬态文案。
+    const bool session_ic = state->voice;
     const bool keep_voice =
-        state->voice && state->voice_phase != "recording" &&
+        session_ic && state->voice_phase != "recording" &&
         (state->voice_phase == "confirming" || state->voice_editor);
-    if (state->voice && !keep_voice) {
+    if (session_ic && !keep_voice) {
         client_.voiceCancel();
+        cancelVoicePoll();
         state->voice = false;
         state->voice_edit = false;
-    }
-    if (!keep_voice) {
-        cancelVoicePoll();
         state->voice_phase.clear();
         state->voice_error.clear();
+        // 会话被 reset 收掉也要刷状态区（否则图标停留在「语」）
+        event.inputContext()->updateUserInterface(
+            UserInterfaceComponent::StatusArea);
+        voiceTrace("reset cancel ic=" + event.inputContext()->program());
+    } else if (!session_ic) {
+        state->voice_phase.clear();
+        state->voice_error.clear();
+        voiceTrace("reset pass ic=" + event.inputContext()->program());
+    } else {
+        voiceTrace("reset keep ic=" + event.inputContext()->program() +
+                   " phase=" + state->voice_phase);
     }
     clearPicks(state); // A12: 失焦/重置连已选段一并作废
     state->buffer.clear();

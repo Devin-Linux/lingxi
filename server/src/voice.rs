@@ -113,6 +113,9 @@ pub struct Config {
     /// input_conf；改后重启 server 生效——测试可直写 false 隔离，进程级
     /// env/OnceLock 全局态不适合热检查）。
     pub editor_commit: bool,
+    /// Ready 无人取件限期秒数（2026-12-23 实机楔死自愈：addon 轮询链断则
+    /// ready 永挂——server 侧到期归 Idle。测试调小加速）。
+    pub ready_expiry_secs: u64,
 }
 
 impl Config {
@@ -197,6 +200,7 @@ impl Config {
                 .filter(|v| *v > 0.0)
                 .unwrap_or(0.012),
             editor_commit: crate::input_conf::voice_editor(),
+            ready_expiry_secs: 8,
         }
     }
 }
@@ -759,6 +763,7 @@ impl Shared {
                                     {
                                         inner.state.phase = Phase::Ready;
                                         drop(inner);
+                                        shared.arm_ready_expiry(gen);
                                         let ev = json!({
                                             "type": "final",
                                             "text": text,
@@ -776,6 +781,7 @@ impl Shared {
                         inner.state.llm_used = used_llm;
                         inner.state.error.clear();
                         drop(inner);
+                        shared.arm_ready_expiry(gen);
                         let mut ev = json!({"type":"final","text":text,"raw":raw,"llm_used":used_llm});
                         if edit_target.is_some() {
                             ev["mode"] = json!("edit");
@@ -854,6 +860,37 @@ impl Shared {
 
     /// poll（addon 120ms 轮询）。`focus` = addon 捎带的当前焦点程序名
     /// （Confirming 态收下更新页脚目标，变化即广播 watch 事件；其余态忽略）。
+    /// Ready 无人取件限期（2026-12-23 实机楔死自愈）：addon 轮询链一旦断掉
+    /// （跨 IC reset 杀链类事故），ready 永挂——这段结果永远无人取，还占着
+    /// 会话态。server 侧到期归 Idle（文本就地丢弃，不落盘不打印——隐私红线），
+    /// watch 流播 idle 让胶囊/页脚一并收场。generation 复查防误伤新会话。
+    fn arm_ready_expiry(self: &Arc<Self>, gen: u64) {
+        let expiry = Duration::from_secs(self.cfg.ready_expiry_secs.max(1));
+        let shared = Arc::clone(self);
+        let spawned = thread::Builder::new()
+            .name("voice-ready-expiry".into())
+            .spawn(move || {
+                thread::sleep(expiry);
+                let mut inner = shared.inner.lock().unwrap();
+                if inner.state.generation == gen
+                    && inner.state.phase == Phase::Ready
+                {
+                    inner.state.phase = Phase::Idle;
+                    inner.state.text.clear();
+                    inner.state.raw.clear();
+                    inner.state.partial.clear();
+                    inner.state.edit_target = None;
+                    inner.state.target.clear();
+                    drop(inner);
+                    shared.broadcast(&json!({"type": "idle"}).to_string());
+                    eprintln!("lingxi-server: 语音结果无人取件，限期归 idle");
+                }
+            });
+        if let Err(e) = spawned {
+            eprintln!("lingxi-server: ready 限期线程启动失败: {e}");
+        }
+    }
+
     fn poll_with_target(&self, focus: Option<&str>) -> Status {
         let mut inner = self.inner.lock().unwrap();
         let st = &mut inner.state;
@@ -944,6 +981,9 @@ impl Shared {
         }
         inner.state.text = trimmed.to_string();
         inner.state.phase = Phase::Ready;
+        let gen = inner.state.generation;
+        drop(inner);
+        self.arm_ready_expiry(gen);
         Ok(())
     }
 
@@ -2433,6 +2473,7 @@ mod tests {
             silence_stop_ms: None, // 测试缺省关（纯逻辑用例单独覆盖 vad_*）
             silence_rms: 0.012,
             editor_commit: false, // 测试缺省直投（编辑窗用例显式开）
+            ready_expiry_secs: 1, // 限期自愈用例 1s 到期
         }
     }
 
@@ -3046,6 +3087,30 @@ mod tests {
         eng.confirm("   ").unwrap(); // 空文本 → cancel 路径
         assert_eq!(eng.poll().state, "idle");
         assert!(eng.confirm("迟到文本").is_err(), "取消后 confirm 应被拒");
+    }
+
+    /// Ready 无人取件限期（2026-12-23 实机楔死自愈）：addon 轮询链断时
+    /// ready 永挂——server 到期归 Idle，文本就地丢弃（不落盘不打印，隐私
+    /// 红线），poll/confirm 无残留。
+    #[test]
+    #[cfg(unix)]
+    fn ready_expires_to_idle_when_unpicked() {
+        let _g = EDITOR_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("edexpiry");
+        let stub = write_script(&dir, "hold.sh", "#!/bin/sh\nsleep 6\n");
+        let (eng, _st) = run_to_confirm(&dir, &stub.to_string_lossy());
+        eng.confirm("限期版文本").unwrap();
+        assert_eq!(eng.shared.inner.lock().unwrap().state.phase, Phase::Ready);
+        // test_cfg 限期 1s；不 poll（模拟 addon 轮询链已死）
+        std::thread::sleep(Duration::from_millis(1600));
+        {
+            let inner = eng.shared.inner.lock().unwrap();
+            assert_eq!(inner.state.phase, Phase::Idle);
+            assert!(inner.state.text.is_empty(), "过期文本不保留（不落盘）");
+        }
+        // 过期后无残留：confirm 拒绝、poll 仍 idle
+        assert!(eng.confirm("x").is_err());
+        assert_eq!(eng.poll().state, "idle");
     }
 
     /// 助手进程异常退出（Confirming 中崩了）→ 明示错误「编辑窗已关闭，

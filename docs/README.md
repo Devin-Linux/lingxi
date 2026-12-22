@@ -97,8 +97,13 @@
   毫秒」）、录音态只留状态、**上屏=编辑窗确认制**（server Confirming + GTK3
   助手 lingxi-voice-editor，stdin 传文本；「语音编辑窗 = 0」直投）、双击窗
   「语音双击毫秒」两端可调、「语音本地识别」开关（详见 FEATURES A28）。
-- 测试基线：`cargo test` 223 全绿（core 81 + M1 集成 1 + server lib 136 + bin 4 +
-  ipc 集成 1，2026-12-22 A28 语音对齐轮实跑；server +6=静音停/编辑窗/本地识别
+  2026-12-23：**A28 实机修复轮**——两轮实机失败根因收口：助手秒退（gi 版本
+  钉序）→ 助手 stderr 落 voice-editor.log；跨 IC reset 杀轮询链楔死（上屏
+  落空/吞键/卡「语」三症状同源）→ reset 会话归属门控 + keyEvent 断链看门狗
+  + server Ready 无人取件 8s 限期 + voice-addon.log 取证（详见 FEATURES A28）。
+- 测试基线：`cargo test` 224 全绿（core 81 + M1 集成 1 + server lib 137 + bin 4 +
+  ipc 集成 1，2026-12-23 修复轮实跑 +1=Ready 限期；22 日 A28 语音对齐轮
+  +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
   win-gnu 205（core 80 + M1 1 + server lib 119 + bin 4 + ipc 1，2026-12-21
   语音修复轮实跑；server 共享源码 A28 新增 Confirming/voice_confirm，win

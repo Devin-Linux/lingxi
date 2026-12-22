@@ -500,6 +500,15 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   确认中每拍记录的目标 IC（foreach 身份核对=存活校验）→最近非编辑窗，
   **编辑窗自身 IC 一律排除**（它是 GTK 客户端、退场前占住 mostRecent，
   首版实机文本 commit 进已隐窗全无痕迹）。
+- 2026-12-23 实机楔死修复轮（三症状同源：上屏落空/吞键打不了字/状态区卡
+  「语」）：根因=**任何其他 IC 的 reset 无条件杀全局轮询定时器**（本 IC
+  voice=false 时旧代码照样 cancelVoicePoll）——会话发起 IC 卡死 recording
+  （吞键）、server 侧无人 poll 独走 ready 无人取件。修复四件：reset 全局
+  链操作按「本 IC 是否会话发起方」门控；keyEvent 断链看门狗（5s 无 poll
+  完成，按键即强制收场并放行本键——吞键路径恰好证明主线程活着）；server
+  Ready 无人取件 8s 限期归 Idle（文本就地丢弃，generation 复查防误伤新
+  会话）；addon 链路面包屑落 `~/.local/state/lingxi/voice-addon.log`
+  （>256KiB 截断，取证点）。
 - **实时胶囊（V1.4，V1.2 面板重做）**：录音期间 reader 线程逐块（~64ms）算 RMS 广播
   `{"type":"level"}`；`lingxi-voice-partial` 线程每 ≥`LINGXI_VOICE_PARTIAL_MS`
   （默认 2200，0=关）对累积 PCM 快照跑一次常驻 whisper-server（:9081）增量转写，广播

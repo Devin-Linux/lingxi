@@ -54,8 +54,9 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
 
 ## 当前基线速查（2026-12-22 A28 语音对齐轮）
 
-cargo test 223（Linux，2026-12-22 A28 轮实跑：core 81 + m1 1 + server lib 136 +
-bin 4 + ipc 1；+6=静音停/编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
+cargo test 224（Linux，2026-12-23 修复轮实跑：core 81 + m1 1 + server lib 137 +
+bin 4 + ipc 1；12-23 +1=Ready 无人取件限期归 Idle；22 日 A28 轮 +6=静音停/
+编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
 + voice_confirm/poll-target 协议解析
 〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
 复跑即绿=已知噪声）/
