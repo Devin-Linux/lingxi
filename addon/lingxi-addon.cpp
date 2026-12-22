@@ -511,6 +511,10 @@ private:
     int voice_dbl_ms_;
     /// 编辑窗确认中随 poll 捎给 server 的焦点程序名（页脚目标显示）。
     std::string confirm_target_;
+    /// 确认中每拍记下的上屏目标 IC（= mostRecent 非编辑窗）。ready 时的
+    /// 首选候选：编辑窗自己是 GTK 客户端，退场前会占住 mostRecent，直接
+    /// 取 mostRecent 会把文本 commit 进已隐藏的编辑窗（实机首测踩坑）。
+    InputContext *confirm_ic_ = nullptr;
 
     // ---- §3.4 部署健壮性: server 握手/词典健康探测 ----
     /// 首次查询后（first=true）与候选连续 kHealthEmptyStreak 次为空时
@@ -1193,6 +1197,7 @@ void LingxiEngine::startVoice(InputContext *ic) {
     state->voice_elapsed_ms = 0;
     state->voice_last_s = -1;
     confirm_target_.clear(); // 编辑窗页脚目标（新会话清零）
+    confirm_ic_ = nullptr;
     updateVoicePanel(ic);
     ic->updateUserInterface(UserInterfaceComponent::StatusArea);
     // V1.2: 录音期间即开始轮询——拿流式转写 partial 刷新 preedit/悬浮面板。
@@ -1222,6 +1227,7 @@ void LingxiEngine::cancelVoice(InputContext *ic) {
     auto *state = ic->propertyFor(&factory_);
     voiceIc_ = nullptr;
     confirm_target_.clear();
+    confirm_ic_ = nullptr;
     cancelVoicePoll();
     if (state->voice) client_.voiceCancel();
     state->voice = false;
@@ -1387,6 +1393,7 @@ void LingxiEngine::startEditVoice(InputContext *ic) {
     state->voice_elapsed_ms = 0;
     state->voice_last_s = -1;
     confirm_target_.clear(); // 编辑窗页脚目标（新会话清零）
+    confirm_ic_ = nullptr;
     updateVoicePanel(ic);
     ic->updateUserInterface(UserInterfaceComponent::StatusArea);
     armVoicePoll(120);
@@ -1585,11 +1592,41 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     }
     if (r.state == "ready") {
         // 编辑窗确认制：ready 可能来自助手 confirm——上屏目标是**确认时刻**
-        // 的前台（mostRecent，隐窗还焦点后的窗口），不是发起语音的旧 IC。
+        // 的前台窗口，不是发起语音的旧 IC。mostRecent 不堪直用：编辑窗本身
+        // 是 GTK 客户端（fcitx5 IC 随其窗口存在），隐窗/退场前后 mostRecent
+        // 恰是它自己（实机首测：confirm 已到 server，文本却 commit 进已隐藏
+        // 的编辑窗 IC，全无痕迹）。三级选取：焦点 IC（排除编辑窗）→ 确认
+        // 期间每拍记下的目标 IC（foreach 身份核对=存活校验）→ 最近非编辑窗。
         const bool from_confirm = state->voice_phase == "confirming";
         if (from_confirm) {
-            if (auto *fic = instance_->mostRecentInputContext()) ic = fic;
+            auto is_editor = [](InputContext *cand) {
+                return cand->program().find("lingxi-voice-editor") !=
+                       std::string::npos;
+            };
+            InputContext *fic = nullptr;
+            instance_->inputContextManager().foreachFocused(
+                [&](InputContext *cand) {
+                    if (!is_editor(cand)) {
+                        fic = cand;
+                        return true;
+                    }
+                    return false;
+                });
+            if (!fic && confirm_ic_) {
+                // 焦点未还（Wayland 还焦有延迟）→ 用上一拍记下的目标窗。
+                instance_->inputContextManager().foreach(
+                    [&](InputContext *cand) {
+                        if (cand == confirm_ic_ && !is_editor(cand)) {
+                            fic = cand;
+                            return true;
+                        }
+                        return false;
+                    });
+            }
+            if (!fic) fic = instance_->mostRecentInputContext();
+            if (fic && !is_editor(fic)) ic = fic;
             confirm_target_.clear();
+            confirm_ic_ = nullptr;
         }
         voiceIc_ = nullptr; // 会话结束，轮询不再需要绑定 IC
         if (r.text.empty()) {
@@ -1633,6 +1670,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     if (r.state == "error") {
         voiceIc_ = nullptr;
         confirm_target_.clear();
+        confirm_ic_ = nullptr;
         cancelVoicePoll();
         state->voice = false;
         state->voice_phase = "error";
@@ -1644,6 +1682,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     if (r.state == "idle") {
         voiceIc_ = nullptr;
         confirm_target_.clear();
+        confirm_ic_ = nullptr;
         cancelVoicePoll();
         state->voice = false;
         state->voice_phase.clear();
@@ -1660,8 +1699,10 @@ void LingxiEngine::pollVoice(InputContext *ic) {
         state->voice_error.clear();
         if (auto *fic = instance_->mostRecentInputContext()) {
             const std::string &p = fic->program();
-            if (!p.empty() && p.find("lingxi-voice-editor") == std::string::npos)
+            if (!p.empty() && p.find("lingxi-voice-editor") == std::string::npos) {
                 confirm_target_ = p;
+                confirm_ic_ = fic; // ready 时的上屏目标候选（存活校验后用）
+            }
         }
         if (voiceIc_) clearVoicePreedit(voiceIc_);
         armVoicePoll(120);

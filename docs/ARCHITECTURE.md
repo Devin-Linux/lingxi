@@ -496,7 +496,10 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   `lingxi-voice-editor`，文本 stdin 管道传入；win=_VoiceEditor 自绘窗），
   Enter=上屏/注入到当时前台（Linux 上屏到确认时刻焦点 IC，2026-12-22 对齐
   win 2026-12-21 定案——切窗守卫退役，见 FEATURES 语音输入行与
-  AI_PLAN-WIN §6.6；「语音编辑窗 = 0」直投）。
+  AI_PLAN-WIN §6.6；「语音编辑窗 = 0」直投）。目标 IC 三级选取=焦点 IC→
+  确认中每拍记录的目标 IC（foreach 身份核对=存活校验）→最近非编辑窗，
+  **编辑窗自身 IC 一律排除**（它是 GTK 客户端、退场前占住 mostRecent，
+  首版实机文本 commit 进已隐窗全无痕迹）。
 - **实时胶囊（V1.4，V1.2 面板重做）**：录音期间 reader 线程逐块（~64ms）算 RMS 广播
   `{"type":"level"}`；`lingxi-voice-partial` 线程每 ≥`LINGXI_VOICE_PARTIAL_MS`
   （默认 2200，0=关）对累积 PCM 快照跑一次常驻 whisper-server（:9081）增量转写，广播
