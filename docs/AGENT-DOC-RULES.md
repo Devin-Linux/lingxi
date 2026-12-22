@@ -56,7 +56,7 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
   **README 正文、INSTALL（含 §6/§8）、docs/README.md 快照**（历史上 A13/A14
   撤除轮都在这三处漏网）。
 
-## 当前基线速查（2026-12-23 A29 状态 UI 对齐轮）
+## 当前基线速查（2026-12-23 A29 状态 UI 对齐轮 + 同日 win 吸收轮：本地 ASR 默关 + 配置编辑器四~七轮）
 
 cargo test 225（Linux，2026-12-23 A29 轮实跑：core 81 + m1 1 + server lib 138 +
 bin 4 + ipc 1；12-23 +1=poll 面板在线标志〔订阅者推导 + LINGXI_VOICE_PANEL
@@ -68,7 +68,9 @@ bin 4 + ipc 1；12-23 +1=poll 面板在线标志〔订阅者推导 + LINGXI_VOIC
 win-gnu 208（2026-12-22 win 吸收轮实跑：core 80 + M1 1 + server lib 122
 〔基线 119 → +3=A28/A29 win 可见新增：Confirming/voice_confirm/静音停
 conf 档位/poll panel 标志〕+ bin 4 + ipc 1；win/tsf/lxjson 旧版移植对新
-协议字段按「未知键跳过」兼容，无需随动；前端 test_logic 303）/
+协议字段按「未知键跳过」兼容，无需随动；前端 test_logic 314〔12-22 晚本地
+ASR 默关轮 +11=开关合同；undo 系 4 例既有失败 stash 对照在案，Linux 无
+PIME 框架件不复跑，以 win 侧实跑落档〕）/
 ctest 2/2（+lxjson editor/panel 字段解析与 poll target 请求体）/
 E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL 注入/
 录音态 preedit 零提示/收场归 idle〕；基线段注入 panel=0=无扩展环境——
