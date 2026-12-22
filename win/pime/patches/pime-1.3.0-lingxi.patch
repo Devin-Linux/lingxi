@@ -1,0 +1,265 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 800bf42..5a2b45d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -29,7 +29,10 @@ add_definitions(
+ # Windows version: https://msdn.microsoft.com/zh-tw/library/windows/desktop/aa383745(v=vs.85).aspx
+ add_definitions(
+     -DWIN32_LEAN_AND_MEAN  # Avoid including unnecessary Windows header files
+-    -D_WIN32_WINNT=0x0600  # 0x0600 is Windows Vista
++    # 0x0A00 (Windows 10) exposes the per-monitor DPI awareness APIs
++    # (SetThreadDpiAwarenessContext, GetDpiForWindow, ...) used to render the
++    # candidate/message windows sharply on high DPI displays.
++    -D_WIN32_WINNT=0x0A00
+ )
+ 
+ add_subdirectory(${PROJECT_SOURCE_DIR}/libIME2)
+@@ -43,13 +46,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/jsoncpp)
+ 
+ add_subdirectory(${PROJECT_SOURCE_DIR}/PIMETextService)
+ 
+-# only build the following components for 32-bit x86 platform
+-if("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
+-
+-    # build our own forked version of libuv (used by PIMELauncher)
+-    add_subdirectory(${PROJECT_SOURCE_DIR}/libuv)
+-
+-    add_subdirectory(${PROJECT_SOURCE_DIR}/PIMELauncher)
+-endif("${CMAKE_SIZEOF_VOID_P}" EQUAL "4")
++# NOTE: PIMELauncher/libuv targets removed (2026-11-05): the python backend
++# (lingxi pipe_server.py) serves the named pipe directly now, so the C++ hub
++# process is retired. DLL is the only component built, on both x64 and x86.
+ 
+ enable_testing()
+diff --git a/PIMETextService/PIMEClient.cpp b/PIMETextService/PIMEClient.cpp
+index bc95ae7..039c01b 100644
+--- a/PIMETextService/PIMEClient.cpp
++++ b/PIMETextService/PIMEClient.cpp
+@@ -85,6 +85,41 @@ void Client::addKeyEventToRpcRequest(Json::Value& request, Ime::KeyEvent& keyEve
+ 	request["keyStates"] = keyStates;
+ }
+ 
++// Attach the caret (selection) rect in physical screen coordinates to a key
++// event RPC request. The server side draws its own candidate window and needs
++// the caret position to place it. GetGUIThreadInfo based carets do not exist
++// in Chromium-based hosts (CE/Electron draw their own carets), so this is the
++// only reliable caret source there. GetTextExt is not limited to compositions:
++// it works on the first key press before startComposition() as well.
++void Client::attachCaretRect(Json::Value& request, Ime::EditSession* session) {
++    Ime::ComPtr<ITfContextView> view;
++    if(session->context()->GetActiveView(&view) != S_OK)
++        return;
++    TF_SELECTION selection;
++    ULONG selectionNum = 0;
++    if(session->context()->GetSelection(session->editCookie(), TF_DEFAULT_SELECTION, 1, &selection, &selectionNum) != S_OK)
++        return;
++    // GetSelection may return S_OK with zero selections; range would then be
++    // uninitialized garbage — GetTextExt and Release would dereference it
++    if(selectionNum < 1 || selection.range == nullptr)
++        return;
++    RECT rect;
++    BOOL clipped;
++    bool ok = (view->GetTextExt(session->editCookie(), selection.range, &rect, &clipped) == S_OK);
++    selection.range->Release();
++    if(!ok)
++        return;
++    // the rect is in the host window's logical space, same as our own
++    // candidate window positioning (see TextService::updateCandidates)
++    Ime::logicalToPhysicalRect(textService_->compositionWindow(session), &rect);
++    Json::Value val;
++    val["x"] = rect.left;
++    val["y"] = rect.bottom;
++    val["w"] = rect.right - rect.left;
++    val["h"] = rect.bottom - rect.top;
++    request["caretRect"] = val;
++}
++
+ bool Client::handleRpcResponse(Json::Value& msg, Ime::EditSession* session) {
+ 	bool success = msg.get("success", false).asBool();
+ 	if (success) {
+@@ -419,6 +454,7 @@ bool Client::filterKeyDown(Ime::KeyEvent& keyEvent) {
+ bool Client::onKeyDown(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+     Json::Value req = createRpcRequest("onKeyDown");
+ 	addKeyEventToRpcRequest(req, keyEvent);
++    attachCaretRect(req, session);
+ 
+ 	Json::Value ret;
+ 	callRpcMethod(req, ret);
+@@ -443,6 +479,7 @@ bool Client::filterKeyUp(Ime::KeyEvent& keyEvent) {
+ bool Client::onKeyUp(Ime::KeyEvent& keyEvent, Ime::EditSession* session) {
+     Json::Value req = createRpcRequest("onKeyUp");
+ 	addKeyEventToRpcRequest(req, keyEvent);
++    attachCaretRect(req, session);
+ 
+ 	Json::Value ret;
+ 	callRpcMethod(req, ret);
+@@ -733,10 +770,24 @@ bool Client::waitForRpcConnection() {
+         return true;
+     }
+ 
+-	wstring serverPipeName = getPipeName(L"Launcher");
+-    for (int attempt = 0; pipe_ == INVALID_HANDLE_VALUE && attempt < 5; ++attempt) {
+-		// try to connect to the server
+-		pipe_ = connectPipe(serverPipeName.c_str(), 30000);
++	wstring serverPipeName = getPipeName(L"Lingxi");  // served by lingxi pipe_server.py
++    // The pipe server may be down for a few seconds (deploy gap / WER restart
++    // after the watchdog hard-crash). WaitNamedPipe fails IMMEDIATELY when the
++    // pipe object does not exist, so the old 5-attempt loop with no sleep gave
++    // up in microseconds and the key was passed through to the app, emitting
++    // the first letter of a pinyin syllable literally. Retry over a bounded
++    // time window instead; if the server is really gone, fall through so the
++    // user is never blocked indefinitely.
++    const DWORD retryBudgetMs = 3000;
++    const DWORD deadline = ::GetTickCount() + retryBudgetMs;
++    for (;;) {
++		// try to connect to the server (1s per attempt covers a busy pipe)
++		pipe_ = connectPipe(serverPipeName.c_str(), 1000);
++		if (pipe_ != INVALID_HANDLE_VALUE)
++			break;
++		if (::GetTickCount() >= deadline)
++			break;
++		::Sleep(150);
+ 	}
+ 
+     if (pipe_ != INVALID_HANDLE_VALUE) {
+@@ -789,11 +840,11 @@ wstring Client::getPipeName(const wchar_t* base_name) {
+ 	DWORD len = 0;
+ 	::GetUserNameW(NULL, &len); // get the required size of the buffer
+ 	if (len <= 0)
+-		return false;
++		return wstring();
+ 	// add username to the pipe path so it won't clash with the other users' pipes
+ 	unique_ptr<wchar_t[]> username(new wchar_t[len]);
+ 	if (!::GetUserNameW(username.get(), &len))
+-		return false;
++		return wstring();
+ 	pipeName += username.get();
+ 	pipeName += L"\\PIME\\";
+ 	pipeName += base_name;
+diff --git a/PIMETextService/PIMEClient.h b/PIMETextService/PIMEClient.h
+index 7392f0c..a382fec 100644
+--- a/PIMETextService/PIMEClient.h
++++ b/PIMETextService/PIMEClient.h
+@@ -90,6 +90,7 @@ private:
+     void resetTextServiceState();
+ 
+ 	void addKeyEventToRpcRequest(Json::Value& request, Ime::KeyEvent& keyEvent);
++	void attachCaretRect(Json::Value& request, Ime::EditSession* session);
+     bool sendOnMenu(std::string button_id, Json::Value& result);
+ 
+     bool handleRpcResponse(Json::Value& msg, Ime::EditSession* session = nullptr);
+diff --git a/PIMETextService/PIMELangBarButton.cpp b/PIMETextService/PIMELangBarButton.cpp
+index 6804305..538977c 100644
+--- a/PIMETextService/PIMELangBarButton.cpp
++++ b/PIMETextService/PIMELangBarButton.cpp
+@@ -69,6 +69,10 @@ LangBarButton* LangBarButton::fromJson(TextService* service, const Json::Value&
+ 	return nullptr;
+ }
+ 
++// Win10+ API: project macro _WIN32_WINNT=0x0600 hides it from official headers,
++// so we declare it locally
++extern "C" UINT WINAPI GetDpiForSystem(VOID);
++
+ void LangBarButton::setIconFile(std::wstring filePath) {
+     if (filePath != iconFile_) {
+         iconFile_ = std::move(filePath);
+@@ -79,7 +83,13 @@ void LangBarButton::setIconFile(std::wstring filePath) {
+             icon = icon_it->second;
+         }
+         else { // not in the cache
+-            icon = (HICON)LoadImageW(NULL, iconFile_.c_str(), IMAGE_ICON, 0, 0, LR_DEFAULTCOLOR | LR_LOADFROMFILE);
++            // DPI fix: default (0,0) loads at 32 logical px and gets upscaled
++            // by the taskbar on high DPI => blurry. Load at physical pixel size
++            // (32 logical * scale) so the high-res .ico frame is used 1:1.
++            UINT dpi = GetDpiForSystem();
++            int cx = MulDiv(GetSystemMetrics(SM_CXICON), (int)dpi, 96);
++            int cy = MulDiv(GetSystemMetrics(SM_CYICON), (int)dpi, 96);
++            icon = (HICON)LoadImageW(NULL, iconFile_.c_str(), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR | LR_LOADFROMFILE);
+             iconCache_[iconFile_] = icon; // cache the icon
+         }
+         if (icon) {
+diff --git a/PIMETextService/PIMETextService.cpp b/PIMETextService/PIMETextService.cpp
+index ebef863..64e729e 100644
+--- a/PIMETextService/PIMETextService.cpp
++++ b/PIMETextService/PIMETextService.cpp
+@@ -53,6 +53,11 @@ TextService::TextService(ImeModule* module):
+ 	GetObject(font_, sizeof(lf), &lf);
+ 	lf.lfHeight = candFontHeight(); // FIXME: make this configurable
+ 	lf.lfWeight = FW_NORMAL;
++	// use the standard CJK UI font; the stock "MS Shell Dlg" falls back to
++	// SimSun for Chinese, which looks dated at large sizes
++	wcsncpy(lf.lfFaceName, L"Microsoft YaHei UI", LF_FACESIZE - 1);
++	lf.lfFaceName[LF_FACESIZE - 1] = 0;
++	lf.lfQuality = CLEARTYPE_QUALITY;
+ 	font_ = CreateFontIndirect(&lf);
+ }
+ 
+@@ -237,7 +242,17 @@ void TextService::createCandidateWindow(Ime::EditSession* session) {
+ 			BOOL pbShow = false;
+ 			if (validCandidateListElementId_ =
+ 				(elementMgr->BeginUIElement(candidateWindow_, &pbShow, &candidateListElementId_) == S_OK)) {
+-				candidateWindow_->Show(pbShow);
++				// When pbShow is FALSE, the system draws its own generic UI-less
++				// candidate window, which renders at 96 DPI and is bitmap-stretched
++				// on high DPI displays (jagged text) and mispositions itself.
++				// Unregister the UI element and always draw our own per-monitor
++				// DPI aware window instead.
++				if (!pbShow) {
++					elementMgr->EndUIElement(candidateListElementId_);
++					validCandidateListElementId_ = false;
++					candidateListElementId_ = 0;
++				}
++				candidateWindow_->Show(TRUE);
+ 			}
+ 		}
+ 	}
+@@ -280,6 +295,10 @@ void TextService::updateCandidates(Ime::EditSession* session) {
+ 	RECT textRect;
+ 	// get the position of composition area from TSF
+ 	if (selectionRect(session, &textRect)) {
++		// our candidate window is per-monitor DPI aware, while the rect
++		// returned by TSF is in the logical coordinate space of the host
++		// app's window (identity for DPI aware host apps)
++		Ime::logicalToPhysicalRect(compositionWindow(session), &textRect);
+ 		// FIXME: where should we put the candidate window?
+ 		candidateWindow_->move(textRect.left, textRect.bottom);
+ 	}
+@@ -297,6 +316,8 @@ void TextService::updateCandidatesWindow(Ime::EditSession* session) {
+         RECT textRect;
+         // get the position of composition area from TSF
+         if (selectionRect(session, &textRect)) {
++            // see updateCandidates(): convert to physical screen coordinates
++            Ime::logicalToPhysicalRect(compositionWindow(session), &textRect);
+             // FIXME: where should we put the candidate window?
+             candidateWindow_->move(textRect.left, textRect.bottom);
+         }
+@@ -358,6 +379,8 @@ void TextService::showMessage(Ime::EditSession* session, std::wstring message, i
+ 	if(isComposing()) {
+ 		RECT rc;
+ 		if(selectionRect(session, &rc)) {
++			// see updateCandidates(): convert to physical screen coordinates
++			Ime::logicalToPhysicalRect(compositionWindow(session), &rc);
+ 			x = rc.left;
+ 			y = rc.bottom;
+ 		}
+@@ -373,6 +396,8 @@ void TextService::updateMessageWindow(Ime::EditSession* session) {
+         RECT textRect;
+         // get the position of composition area from TSF
+         if (selectionRect(session, &textRect)) {
++            // see updateCandidates(): convert to physical screen coordinates
++            Ime::logicalToPhysicalRect(compositionWindow(session), &textRect);
+             // FIXME: where should we put the message window?
+             messageWindow_->move(textRect.left, textRect.bottom);
+         }
+@@ -410,6 +435,11 @@ void TextService::updateLangButtons() {
+ 
+ int TextService::candFontHeight() {
+ 	int candFontHeight_ = candFontSize_;
++	// the font height must be computed in a per-monitor DPI aware context:
++	// in a virtualized (DPI unaware) context, GetDC() reports 96 DPI on
++	// high DPI displays and the font is rendered at half size, then
++	// bitmap-stretched by DWM (blurry/jagged text)
++	Ime::PerMonitorDpiContext dpiContext;
+ 	HDC hdc = GetDC(NULL);
+ 	if (hdc)
+ 	{

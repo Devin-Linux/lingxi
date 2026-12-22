@@ -1,0 +1,1564 @@
+﻿# lingxi 输入法配置编辑器（WPF·Win11 深色卡片风，2026-12-21 第四轮定案）：
+#   主人定案「使用 Win11 原生界面，适配性好」——视图层从 WinForms 迁 WPF：
+#   布局单位=设备无关像素，DPI/缩放由系统处理（彻底终结 WinForms 三轮裁切史）；
+#   深色主题（主人 UI 配色拍板黑色系）+ 圆角/深色标题栏走系统；窗口可拉伸。
+#   页1「大模型」= 按功能指派（① 逐键级 AI 重排 / ② 语音识别 / ③ 语音输入整理）；
+#   页2「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）。
+# 数据流（清单/使用分离，2026-12-21 二/三轮定案，逻辑层零变化）：
+#   清单 = %LOCALAPPDATA%\lingxi\cloud-models.conf（编辑器私有，按平台一行：
+#     地址/key/extra 共用，整理模型/整理超时、识别模型/识别超时按角色分列；
+#     server 不读本文件）。使用 = 页1②③ 勾选+排序；保存时生成两条 server
+#     现读服务链：整理序→cloud-llm.conf（模型/超时取整理列，extra 随行）、
+#     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
+#     旧格式清单自动从两链重建+同名合并（行为零变化）。
+#   页1② 本地识别模型 = voice.json（env > voice.json > 默认，与 Linux 同款）；
+#     切换 = 写 voice.json + 重启 whisper-server（自动）；「浏览…」可选任意 ggml。
+#   页1① 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
+#     可行），不做模型选择；语音整理已纯云端化（本地退路撤除）。
+# 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
+#   改过则跳过重生成并提示，重开编辑器收编。
+# 用法：edit-llm-config.ps1              打开图形界面
+#       edit-llm-config.ps1 -SelfTest    无 UI 自检（迁移合并+生成+voice.json）
+#       edit-llm-config.ps1 -TestLocal   无 UI 测本地大模型连通性（-TestUrl 可指定端点）
+#       edit-llm-config.ps1 -AutoSaveTest 无 UI 验证自动保存真路径（探针文件断言）
+param([switch]$SelfTest, [switch]$TestLocal, [string]$TestUrl, [switch]$AutoSaveTest)
+
+$ErrorActionPreference = "Stop"
+$Script:LlmChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-llm.conf"
+$Script:AsrChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-asr.conf"
+$Script:RegistryPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-models.conf"
+$Script:VoiceJsonPath = Join-Path $env:LOCALAPPDATA "lingxi\voice\voice.json"
+$Script:WhisperDir = Join-Path $env:LOCALAPPDATA "lingxi\voice\whisper"
+$Script:LlamaDir = Join-Path $env:USERPROFILE "models\llama-cpp"
+$Script:WhisperExe = Join-Path $Script:WhisperDir "bin\whisper-server.exe"
+$Script:WhisperModelsDir = Join-Path $Script:WhisperDir "models"
+$Script:WhisperLog = Join-Path $Script:WhisperDir "whisper-server.log"
+$Script:WhisperPort = 9081
+$Script:WhisperDefaultModel = Join-Path $Script:WhisperModelsDir "ggml-large-v3-turbo-q5_0.bin"
+
+# ---- 文件头样板 ----
+$RegHeaderLines = @(
+    "# 灵犀云端模型清单（配置编辑器数据源；server 不读本文件）。**按平台一行**：",
+    "# 地址/key/extra 平台共用；整理模型/整理超时、识别模型/识别超时按角色分列，",
+    "# 一个平台可同时提供两类模型（如 MiMo）。角色模型留空 = 该平台不参与该功能。",
+    "# 编辑器保存时按页1②③ 勾选顺序生成两条服务链：整理勾选 → cloud-llm.conf，",
+    "# 识别勾选 → cloud-asr.conf。清单=全部已配置，勾选=实际使用（未勾选不进链）。",
+    "# 字段: 名称 / 地址 / 整理模型 / 整理超时(毫秒) / 识别模型 / 识别超时(毫秒) /",
+    "#       key / extra(单行 JSON，仅整理请求体)。手改请先关编辑器（打开期间被覆盖）。",
+    "# 图形入口：任务栏中/英图标右键菜单 →「配置」。"
+)
+$LlmChainHeaderLines = @(
+    "# 灵犀云端整理链——由配置编辑器生成（清单 cloud-models.conf 中勾入「整理模型」",
+    "# 的平台，顺序=页1③ 列表序）。server 每次调用现读本文件，保存即生效无需重启。",
+    "# 按节序依次尝试：某平台挂了/超时/key 错自动换下一个；断网无需整理——全部",
+    "# 失败自动上屏语音原文（2026-12-21 主人拍板，本地 1.7B 整理退路已撤）。",
+    "# 字段: 名称 / 地址 / 模型 / key / 超时(毫秒) / extra(单行 JSON，浅并入请求体)。",
+    "# 地址 = 完整请求路径（server 不自动拼 /v1/chat/completions）；超时空白=服务端默认。",
+    "# 加平台/调序/勾选：任务栏中/英图标右键 →「配置」（勿手改本文件，编辑器会按",
+    "# 清单重新生成）。他机要本地整理退路：页2 新增平台（地址",
+    "#   http://127.0.0.1:8080/v1/chat/completions  整理模型随便填  超时 2000）勾入即可。"
+)
+$AsrChainHeaderLines = @(
+    "# 灵犀云端识别链——由配置编辑器生成（清单 cloud-models.conf 中勾入「识别模型」",
+    "# 的平台，顺序=页1② 列表序）。本地 whisper 失败/未配置，或录音>60s 时按序",
+    "# 启用；协议 = chat/completions + input_audio（MiMo ASR 同款）。",
+    "# 字段: 名称 / 地址 / 模型 / key / 超时(毫秒)。地址 = 完整请求路径。",
+    "# extra 不进识别链（仅整理请求体）。维护走编辑器：页2 加平台填「识别模型」，",
+    "# 页1② 勾选排序。"
+)
+
+$utf8NoBomEnc = New-Object System.Text.UTF8Encoding($false)
+
+function ConvertTo-HashtableDeep($obj) {
+    # PSCustomObject -> hashtable（递归），extra 校验用
+    if ($obj -is [System.Collections.IDictionary]) {
+        $h = @{}
+        foreach ($k in $obj.Keys) { $h[$k] = ConvertTo-HashtableDeep $obj[$k] }
+        return $h
+    }
+    if ($obj -is [PSCustomObject]) {
+        $h = @{}
+        foreach ($p in $obj.PSObject.Properties) { $h[$p.Name] = ConvertTo-HashtableDeep $p.Value }
+        return $h
+    }
+    return $obj
+}
+
+function Read-ConfFile([string]$path) {
+    # 节式 conf -> 有序列表（解析宽容度对齐 server/src/llm_chain.rs load_file）：
+    # #/; 注释忽略、节序=链序、空地址节丢弃、值可带一层引号、未知键忽略。
+    # 链文件字段=模型/超时；清单文件=整理模型/整理超时/识别模型/识别超时（平台中心）
+    $out = @()
+    if (-not (Test-Path $path)) { return ,$out }
+    $cur = $null
+    foreach ($raw in [System.IO.File]::ReadAllLines($path)) {
+        $line = $raw.Trim()
+        if ($line -eq "" -or $line.StartsWith("#") -or $line.StartsWith(";")) { continue }
+        if ($line.StartsWith("[") -and $line.EndsWith("]")) {
+            if ($cur) { $out += ,$cur }
+            $cur = @{ name = $line.Substring(1, $line.Length - 2).Trim()
+                      type = ""; url = ""; model = ""; key = ""; timeout = ""; extra = ""
+                      llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = "" }
+            continue
+        }
+        if ($null -eq $cur) { continue }
+        $eq = $line.IndexOf("=")
+        if ($eq -lt 1) { continue }
+        $k = $line.Substring(0, $eq).Trim().ToLower()
+        $v = $line.Substring($eq + 1).Trim()
+        if ($v.Length -ge 2 -and (($v.StartsWith('"') -and $v.EndsWith('"')) -or
+                                  ($v.StartsWith("'") -and $v.EndsWith("'")))) {
+            $v = $v.Substring(1, $v.Length - 2)
+        }
+        switch ($k) {
+            { $_ -in @("名称", "名字", "name") }          { $cur.name = $v }
+            { $_ -in @("类型", "type") }                  { $cur.type = $v }
+            { $_ -in @("地址", "url", "endpoint") }       { $cur.url = $v }
+            { $_ -in @("模型", "model") }                 { $cur.model = $v }
+            { $_ -in @("key", "api_key", "apikey") }      { $cur.key = $v }
+            { $_ -in @("超时", "timeout", "timeout_ms") } { $cur.timeout = $v }
+            "extra"                                       { $cur.extra = $v }
+            { $_ -in @("整理模型", "llm_model") }         { $cur.llm_model = $v }
+            { $_ -in @("整理超时", "llm_timeout") }       { $cur.llm_timeout = $v }
+            { $_ -in @("识别模型", "asr_model") }         { $cur.asr_model = $v }
+            { $_ -in @("识别超时", "asr_timeout") }       { $cur.asr_timeout = $v }
+        }
+    }
+    if ($cur) { $out += ,$cur }
+    return ,$out
+}
+
+function Save-ConfFile([string]$path, $rows, $headerLines) {
+    # 节式 conf 写盘（.bak 备份 + 无 BOM UTF-8——server read_to_string 对 BOM
+    # 会破坏首节节名；无 BOM 同为 ime_lingxi.py json.load 所需）。
+    # 按行内实际存在的字段写：链行=model/timeout，平台行=角色四字段
+    $dir = Split-Path $path
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    if (Test-Path $path) { Copy-Item $path "$path.bak" -Force }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($line in $headerLines) { [void]$sb.AppendLine($line) }
+    [void]$sb.AppendLine("")
+    $i = 0
+    foreach ($p in $rows) {
+        $i++
+        $sec = "$($p.name)".Trim()
+        if ($sec -eq "") { $sec = "平台$i" }
+        [void]$sb.AppendLine("[$sec]")
+        [void]$sb.AppendLine(("名称 = " + "$($p.name)".Trim()))
+        [void]$sb.AppendLine(("地址 = " + "$($p.url)".Trim()))
+        foreach ($pair in @(@("模型", "model"), @("超时", "timeout"),
+                            @("整理模型", "llm_model"), @("整理超时", "llm_timeout"),
+                            @("识别模型", "asr_model"), @("识别超时", "asr_timeout"))) {
+            $fv = "$($p.($pair[1]))".Trim()
+            if ($fv -ne "") { [void]$sb.AppendLine(($pair[0] + " = " + $fv)) }
+        }
+        [void]$sb.AppendLine(("key = " + "$($p.key)".Trim()))
+        if ("$($p.extra)".Trim() -ne "") { [void]$sb.AppendLine(("extra = " + "$($p.extra)".Trim())) }
+        [void]$sb.AppendLine("")
+    }
+    [System.IO.File]::WriteAllText($path, $sb.ToString(), $utf8NoBomEnc)
+}
+
+function Get-MtimeUtc([string]$path) {
+    if (Test-Path $path) { return (Get-Item $path).LastWriteTimeUtc }
+    return [DateTime]::MinValue
+}
+
+function Test-ExternalEdit([string]$path, $baseline) {
+    # 外部修改守卫：只拦「晚于基线 2s」的外部写入（NTFS 时间戳惰性刷新需容差）
+    if ((Test-Path $path) -and $baseline -ne [DateTime]::MinValue) {
+        return ((Get-Item $path).LastWriteTimeUtc -gt $baseline.AddSeconds(2))
+    }
+    return $false
+}
+
+function Has-LlmRole($r) { return ([string]$r.llm_model).Trim() -ne "" }
+function Has-AsrRole($r) { return ([string]$r.asr_model).Trim() -ne "" }
+
+function Find-Platform([string]$name) {
+    foreach ($r in $Script:Registry) {
+        if (([string]$r.name).Trim() -eq $name) { return $r }
+    }
+    return $null
+}
+
+function New-PlatformRow {
+    return @{ name = ""; url = ""; key = ""; extra = ""
+              llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = "" }
+}
+
+$Script:SelLlm = New-Object System.Collections.ArrayList
+$Script:SelAsr = New-Object System.Collections.ArrayList
+$Script:Registry = @()
+$Script:RegMtime = [DateTime]::MinValue
+$Script:LlmMtime = [DateTime]::MinValue
+$Script:AsrMtime = [DateTime]::MinValue
+
+function Load-All {
+    # 清单加载（旧格式「类型列」或缺失 → 从两条链重建并合并同名平台：整理链给
+    # 整理模型/整理超时，识别链并识别模型/识别超时；勾选态=现链节名序，链里有
+    # 清单没有的平台按原文导入——外部手改收编点）
+    $Script:Registry = @()
+    # 注意勿写 @(Read-ConfFile ...)：函数逗号返回已保数组形，@() 反而嵌套一层
+    $regRows = Read-ConfFile $Script:RegistryPath
+    $newFormat = $false
+    foreach ($r in $regRows) {
+        if (Has-LlmRole $r -or Has-AsrRole $r) { $newFormat = $true; break }
+    }
+    if ($newFormat) {
+        foreach ($r in $regRows) { $Script:Registry += ,$r }
+    } else {
+        foreach ($r in (Read-ConfFile $Script:LlmChainPath)) {
+            $nm = ([string]$r.name).Trim()
+            if ($nm -eq "" -or ([string]$r.url).Trim() -eq "") { continue }
+            $p = New-PlatformRow
+            $p.name = $nm; $p.url = [string]$r.url; $p.key = [string]$r.key; $p.extra = [string]$r.extra
+            $p.llm_model = [string]$r.model; $p.llm_timeout = [string]$r.timeout
+            $Script:Registry += ,$p
+        }
+        foreach ($r in (Read-ConfFile $Script:AsrChainPath)) {
+            $nm = ([string]$r.name).Trim()
+            if ($nm -eq "" -or ([string]$r.url).Trim() -eq "") { continue }
+            $exist = Find-Platform $nm
+            if ($exist) {
+                $exist.asr_model = [string]$r.model; $exist.asr_timeout = [string]$r.timeout
+            } else {
+                $p = New-PlatformRow
+                $p.name = $nm; $p.url = [string]$r.url; $p.key = [string]$r.key
+                $p.asr_model = [string]$r.model; $p.asr_timeout = [string]$r.timeout
+                $Script:Registry += ,$p
+            }
+        }
+        Save-ConfFile $Script:RegistryPath $Script:Registry $RegHeaderLines
+    }
+    foreach ($r in (Read-ConfFile $Script:LlmChainPath)) {
+        $nm = ([string]$r.name).Trim()
+        if ($nm -eq "") { continue }
+        [void]$Script:SelLlm.Add($nm)
+        if ($null -eq (Find-Platform $nm)) {
+            $p = New-PlatformRow
+            $p.name = $nm; $p.url = [string]$r.url; $p.key = [string]$r.key; $p.extra = [string]$r.extra
+            $p.llm_model = [string]$r.model; $p.llm_timeout = [string]$r.timeout
+            $Script:Registry += ,$p
+        }
+    }
+    foreach ($r in (Read-ConfFile $Script:AsrChainPath)) {
+        $nm = ([string]$r.name).Trim()
+        if ($nm -eq "") { continue }
+        [void]$Script:SelAsr.Add($nm)
+        if ($null -eq (Find-Platform $nm)) {
+            $p = New-PlatformRow
+            $p.name = $nm; $p.url = [string]$r.url; $p.key = [string]$r.key
+            $p.asr_model = [string]$r.model; $p.asr_timeout = [string]$r.timeout
+            $Script:Registry += ,$p
+        }
+    }
+    $Script:RegMtime = Get-MtimeUtc $Script:RegistryPath
+    $Script:LlmMtime = Get-MtimeUtc $Script:LlmChainPath
+    $Script:AsrMtime = Get-MtimeUtc $Script:AsrChainPath
+}
+
+function Move-Sel([System.Collections.ArrayList]$list, [int]$idx, [int]$newIdx) {
+    if ($idx -lt 0 -or $idx -ge $list.Count) { return }
+    $newIdx = [Math]::Max(0, [Math]::Min($list.Count - 1, $newIdx))
+    if ($idx -eq $newIdx) { return }
+    $v = $list[$idx]
+    $list.RemoveAt($idx)
+    $list.Insert($newIdx, $v)
+}
+
+function Prune-Sel {
+    # 勾选态修剪：平台不在清单或对应角色模型已清空 → 自动移出勾选（返回提示列表）
+    $warn = @()
+    for ($i = $Script:SelLlm.Count - 1; $i -ge 0; $i--) {
+        $p = Find-Platform $Script:SelLlm[$i]
+        if ($null -eq $p -or -not (Has-LlmRole $p)) {
+            $warn += "整理勾选「$($Script:SelLlm[$i])」的平台已无整理模型，自动移出"
+            $Script:SelLlm.RemoveAt($i)
+        }
+    }
+    for ($i = $Script:SelAsr.Count - 1; $i -ge 0; $i--) {
+        $p = Find-Platform $Script:SelAsr[$i]
+        if ($null -eq $p -or -not (Has-AsrRole $p)) {
+            $warn += "识别勾选「$($Script:SelAsr[$i])」的平台已无识别模型，自动移出"
+            $Script:SelAsr.RemoveAt($i)
+        }
+    }
+    return ,$warn
+}
+
+# ---- voice.json（页1② 本地识别模型）----
+function Read-VoiceJson {
+    # voice.json 的 model 字段（空串 = 未设）。文件须无 BOM（ime_lingxi.py
+    # 以 encoding="utf-8" 读，BOM 会让 json.load 抛错静默落默认模型）。
+    if (-not (Test-Path $Script:VoiceJsonPath)) { return "" }
+    try {
+        return [string]((Get-Content $Script:VoiceJsonPath -Raw -Encoding UTF8 |
+                         ConvertFrom-Json).model)
+    } catch { return "" }
+}
+
+function Write-VoiceJson([string]$model) {
+    $dir = Split-Path $Script:VoiceJsonPath
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $json = ConvertTo-Json @{ model = $model } -Compress
+    [System.IO.File]::WriteAllText($Script:VoiceJsonPath, $json, $utf8NoBomEnc)
+}
+
+function Resolve-WhisperModel {
+    # 当前生效模型路径：voice.json > 默认 large-v3-turbo（env LINGXI_VOICE_ASR_MODEL
+    # 属高级用法，编辑器不覆盖它——设了 env 时 voice.json 不生效，状态栏会提示）
+    if ($env:LINGXI_VOICE_ASR_MODEL -and (Test-Path $env:LINGXI_VOICE_ASR_MODEL)) {
+        return $env:LINGXI_VOICE_ASR_MODEL
+    }
+    $m = Read-VoiceJson
+    if ($m -ne "" -and (Test-Path $m)) { return $m }
+    if (Test-Path $Script:WhisperDefaultModel) { return $Script:WhisperDefaultModel }
+    return ""
+}
+
+function Resolve-ModelItem([string]$item) {
+    # 下拉项 -> 模型路径：含路径分隔符 = 绝对路径（清单外模型），否则 = 清单目录内文件名
+    if ($item -eq "") { return "" }
+    if ($item -match '[\\/]') { return $item }
+    return (Join-Path $Script:WhisperModelsDir $item)
+}
+
+function Test-Endpoint([hashtable]$p) {
+    # 地址即完整请求路径；用 HttpWebRequest 手工解码（PS5.1 对无 charset 响应按
+    # Latin-1 解，中文会乱）
+    $uri = ("{0}" -f $p.url).Trim()
+    if ($uri -eq "") { return @{ ok = $false; msg = "地址为空" } }
+    $body = @{ messages = ,@{ role = "user"; content = "1+1=?只回答数字" }; max_tokens = 16 }
+    if ("$($p.model)".Trim() -ne "") { $body.model = "$($p.model)".Trim() }
+    if ("$($p.extra)".Trim() -ne "") {
+        try { $ex = ConvertTo-HashtableDeep (ConvertFrom-Json $p.extra); foreach ($k in $ex.Keys) { $body[$k] = $ex[$k] } }
+        catch { return @{ ok = $false; msg = "extra 不是合法 JSON：$($p.extra)" } }
+    }
+    $json = ConvertTo-Json $body -Depth 8
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($uri)
+        $req.Method = "POST"
+        $req.ContentType = "application/json"
+        $req.Timeout = 20000
+        $req.ReadWriteTimeout = 20000
+        if ("$($p.key)".Trim() -ne "") { $req.Headers.Add("Authorization", "Bearer " + $p.key.Trim()) }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+        $rs = $req.GetRequestStream()
+        $rs.Write($bytes, 0, $bytes.Length)
+        $rs.Close()
+        $resp = $req.GetResponse()
+        $rstream = $resp.GetResponseStream()
+        $ms = New-Object System.IO.MemoryStream
+        $rstream.CopyTo($ms)
+        $text = [System.Text.Encoding]::UTF8.GetString($ms.ToArray())
+        $rstream.Close(); $resp.Close()
+        $j = ConvertFrom-Json $text
+        $content = $j.choices[0].message.content
+        if ($null -eq $content) { $content = ($text.Substring(0, [Math]::Min(120, $text.Length))) }
+        return @{ ok = $true; msg = ($content -replace "`r", "" -replace "`n", " ⏎ ") }
+    } catch {
+        $msg = $_.Exception.Message
+        try {
+            $web = $_.Exception.InnerException
+            if ($web -and $web.Response) {
+                $er = $web.Response.GetResponseStream()
+                $ms2 = New-Object System.IO.MemoryStream
+                $er.CopyTo($ms2)
+                $etext = [System.Text.Encoding]::UTF8.GetString($ms2.ToArray())
+                if ($etext.Length -gt 0) { $msg = ($etext.Substring(0, [Math]::Min(200, $etext.Length))) }
+            }
+        } catch { }
+        return @{ ok = $false; msg = $msg }
+    }
+}
+
+# ---- 本地进程探活/拉起（两族：llama.cpp :8080 / whisper :9081）----
+$LocalProbeUrl = "http://127.0.0.1:8080/v1/chat/completions"
+
+function Get-LlamaRunning { return [bool](Get-Process llama-server -ErrorAction SilentlyContinue) }
+
+function Wait-LlamaReady([int]$seconds) {
+    for ($i = 0; $i -lt $seconds; $i++) {
+        try {
+            $r = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 2
+            if ($r.StatusCode -eq 200) { return $true }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
+function Get-WhisperRunning { return [bool](Get-Process whisper-server -ErrorAction SilentlyContinue) }
+
+function Wait-WhisperReady([int]$seconds) {
+    for ($i = 0; $i -lt $seconds; $i++) {
+        try {
+            $r = Invoke-WebRequest -Uri "http://127.0.0.1:$($Script:WhisperPort)/health" -UseBasicParsing -TimeoutSec 2
+            if ($r.StatusCode -eq 200) { return $true }
+        } catch { }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
+function Stop-WhisperServer {
+    Get-Process whisper-server -ErrorAction SilentlyContinue | Stop-Process -Force
+    # 等进程退净再放手（端口未释放时新实例 bind 失败会静默退场）
+    for ($i = 0; $i -lt 10; $i++) {
+        if (-not (Get-WhisperRunning)) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+function Start-WhisperServer([string]$model) {
+    # 参数与 ime_lingxi.py _ensure_whisper_server 同款（-m 模型 --host --port -l zh）；
+    # 日志轮转：旧 log 让位 .prev 后重开（Start-Process 重定向是覆盖写，
+    # IME 侧是追加写，两种并存不互毁）
+    if (-not (Test-Path $Script:WhisperExe)) { throw "whisper-server.exe 不存在：$Script:WhisperExe" }
+    if (Test-Path $Script:WhisperLog) {
+        Move-Item $Script:WhisperLog "$Script:WhisperLog.prev" -Force -ErrorAction SilentlyContinue
+    }
+    Start-Process -FilePath $Script:WhisperExe `
+        -ArgumentList @('-m', $model, '--host', '127.0.0.1', '--port', "$($Script:WhisperPort)", '-l', 'zh') `
+        -RedirectStandardOutput $Script:WhisperLog -RedirectStandardError "$Script:WhisperLog.err" `
+        -WindowStyle Hidden
+}
+
+if ($TestLocal) {
+    $p = @{ url = if ($TestUrl) { $TestUrl } else { $LocalProbeUrl }; model = "qwen"; key = ""; extra = "" }
+    $res = Test-Endpoint $p
+    if ($res.ok) { Write-Host "TestLocal: PASS —— $($res.msg)"; exit 0 }
+    Write-Host "TestLocal: FAIL —— $($res.msg)"; exit 1
+}
+
+if ($SelfTest) {
+    # 无 UI 自检：旧格式清单重建+同名平台合并 → 清单回读（角色字段）→ 双链生成
+    # → 角色清空修剪 → Move-Sel → voice.json 无 BOM。全走临时文件。
+    $tmpL = Join-Path $env:TEMP "lingxi-st-llm.conf"
+    $tmpA = Join-Path $env:TEMP "lingxi-st-asr.conf"
+    $tmpR = Join-Path $env:TEMP "lingxi-st-reg.conf"
+    foreach ($f in @($tmpL, $tmpA, $tmpR)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    Save-ConfFile $tmpL @(
+        @{ name = "MiMo"; url = "https://a/x"; model = "chat-m"; key = "ka"; timeout = "10000"; extra = '{"e":1}' },
+        @{ name = "B"; url = "https://b/x"; model = "mb"; key = "kb"; timeout = ""; extra = "" }
+    ) @("# test")
+    Save-ConfFile $tmpA @(
+        @{ name = "MiMo"; url = "https://a/x"; model = "asr-m"; key = "ka"; timeout = "6000"; extra = "" }
+    ) @("# test")
+    $Script:LlmChainPath = $tmpL
+    $Script:AsrChainPath = $tmpA
+    $Script:RegistryPath = $tmpR
+    Save-ConfFile $tmpR @(
+        @{ name = "MiMo"; type = "整理"; url = "https://old/x"; model = "old"; key = "k"; timeout = "1"; extra = "" },
+        @{ name = "MiMo"; type = "识别"; url = "https://old/x"; model = "old"; key = "k"; timeout = "1"; extra = "" }
+    ) @("# old format")
+    Load-All
+    $ok = ($Script:Registry.Count -eq 2) -and
+          ($Script:Registry[0].name -eq "MiMo") -and ($Script:Registry[0].llm_model -eq "chat-m") -and
+          ($Script:Registry[0].asr_model -eq "asr-m") -and ($Script:Registry[0].asr_timeout -eq "6000") -and
+          ($Script:Registry[0].llm_timeout -eq "10000") -and
+          ($Script:Registry[1].name -eq "B") -and ($Script:Registry[1].llm_model -eq "mb") -and
+          ($Script:SelLlm.Count -eq 2) -and ($Script:SelAsr.Count -eq 1) -and
+          ($Script:Registry[0].url -eq "https://a/x")
+    $reg2 = Read-ConfFile $tmpR
+    $ok = $ok -and ($reg2.Count -eq 2) -and ($reg2[0].llm_model -eq "chat-m") -and
+                   ($reg2[0].asr_model -eq "asr-m") -and ($reg2[0].key -eq "ka")
+    [void]$Script:SelAsr.Add("B")   # B 无识别模型 → 应被修剪
+    $warn = Prune-Sel
+    $ok = $ok -and ($warn.Count -eq 1) -and ($Script:SelAsr.Count -eq 1)
+    $crows = @()
+    foreach ($nm in $Script:SelLlm) { $p = Find-Platform $nm; if ($p -and (Has-LlmRole $p)) {
+        $crows += @{ name = $p.name; url = $p.url; model = $p.llm_model; key = $p.key; timeout = $p.llm_timeout; extra = $p.extra } } }
+    Save-ConfFile $tmpL $crows $LlmChainHeaderLines
+    $llm2 = Read-ConfFile $tmpL
+    $ok = $ok -and ($llm2.Count -eq 2) -and ($llm2[0].model -eq "chat-m") -and ($llm2[0].extra -eq '{"e":1}') -and
+                   ([string]$llm2[0].llm_model -eq "")
+    $arows = @()
+    foreach ($nm in $Script:SelAsr) { $p = Find-Platform $nm; if ($p -and (Has-AsrRole $p)) {
+        $arows += @{ name = $p.name; url = $p.url; model = $p.asr_model; key = $p.key; timeout = $p.asr_timeout; extra = "" } } }
+    Save-ConfFile $tmpA $arows $AsrChainHeaderLines
+    $asr2 = Read-ConfFile $tmpA
+    $ok = $ok -and ($asr2.Count -eq 1) -and ($asr2[0].model -eq "asr-m") -and ($asr2[0].timeout -eq "6000") -and
+                   ("$($asr2[0].extra)".Trim() -eq "")
+    $Script:Registry[0].llm_model = ""
+    $warn2 = Prune-Sel
+    $ok = $ok -and ($warn2.Count -eq 1) -and ($Script:SelLlm.Count -eq 1) -and ($Script:SelLlm[0] -eq "B")
+    Move-Sel $Script:SelLlm 0 0
+    $tmpV = Join-Path $env:TEMP "lingxi-voice-selftest.json"
+    $Script:VoiceJsonPath = $tmpV
+    Write-VoiceJson "C:\models\ggml-test.bin"
+    $back2 = Read-VoiceJson
+    $rawV = [System.IO.File]::ReadAllBytes($tmpV)
+    $noBom = ($rawV.Length -lt 3 -or $rawV[0] -ne 0xEF -or $rawV[1] -ne 0xBB -or $rawV[2] -ne 0xBF)
+    $ok = $ok -and ($back2 -eq "C:\models\ggml-test.bin") -and $noBom
+    foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json）"; exit 0 }
+    Write-Host "SelfTest: FAIL"; exit 1
+}
+
+# ---------------- GUI：WPF（Win11 深色卡片风；设备无关像素，DPI 由系统处理，
+# 不再有任何手动坐标缩放——WinForms 三轮裁切史就此终结）----------------
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+$dwmSig = @'
+[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(System.IntPtr hwnd, uint attr, ref int val, int size);
+'@
+Add-Type -MemberDefinition $dwmSig -Name Dwm -Namespace Win32 -PassThru | Out-Null
+
+$Script:ComboSyncing = $false
+$Script:KeepSelLlm = ""
+$Script:KeepSelAsr = ""
+$Script:Rows = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+
+$xamlStr = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="灵犀输入法配置（改动即自动保存 · 保存即生效）"
+        Width="1040" Height="800" MinWidth="960" MinHeight="700"
+        WindowStartupLocation="CenterScreen" Background="#202020"
+        FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14">
+  <Window.Resources>
+    <SolidColorBrush x:Key="Card" Color="#2b2b2b"/>
+    <SolidColorBrush x:Key="CardBorder" Color="#3a3a3a"/>
+    <SolidColorBrush x:Key="Fg" Color="#f2f2f2"/>
+    <SolidColorBrush x:Key="Sub" Color="#9d9d9d"/>
+    <SolidColorBrush x:Key="Accent" Color="#4cc2ff"/>
+    <SolidColorBrush x:Key="Input" Color="#2d2d2d"/>
+    <SolidColorBrush x:Key="InputBorder" Color="#4a4a4a"/>
+    <SolidColorBrush x:Key="Hover" Color="#353535"/>
+    <SolidColorBrush x:Key="Line" Color="#383838"/>
+
+    <Style x:Key="CardBox" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource Card}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource CardBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="16"/>
+      <Setter Property="Margin" Value="0,0,0,12"/>
+    </Style>
+    <Style x:Key="CardTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,0,0,12"/>
+    </Style>
+    <Style x:Key="SubText" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource Input}"/>
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="14,6"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="4">
+              <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{StaticResource Hover}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#262626"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="TextBox">
+      <Setter Property="Background" Value="{StaticResource Input}"/>
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
+      <Setter Property="CaretBrush" Value="{StaticResource Fg}"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                  <Border x:Name="bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="{StaticResource Hover}"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="#3a3a3a"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="ToggleButton" Focusable="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" Background="{StaticResource Input}" BorderBrush="{StaticResource InputBorder}"
+                            BorderThickness="1" CornerRadius="4">
+                      <Path HorizontalAlignment="Right" Margin="0,0,10,0" VerticalAlignment="Center"
+                            Data="M0,0 L4,4 8,0" Stroke="{StaticResource Sub}" StrokeThickness="1.5"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="bd" Property="Background" Value="{StaticResource Hover}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter Margin="10,5,26,5" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+              <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
+                     Focusable="False" PopupAnimation="Slide">
+                <Border Background="{StaticResource Card}" BorderBrush="{StaticResource InputBorder}"
+                        BorderThickness="1" CornerRadius="4" Margin="0,4,0,0"
+                        MinWidth="{TemplateBinding ActualWidth}" MaxHeight="220">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="{StaticResource Input}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="bd" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="{StaticResource Hover}"/>
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="bd" Property="Background" Value="#3a3a3a"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="TabControl">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border Background="Transparent" Padding="16,10" Margin="0,0,4,0">
+              <StackPanel>
+                <ContentPresenter ContentSource="Header" x:Name="hdr"/>
+                <Rectangle x:Name="ul" Height="3" RadiusX="1.5" RadiusY="1.5" Fill="Transparent" Margin="0,7,0,0"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="ul" Property="Fill" Value="{StaticResource Accent}"/>
+                <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="DataGrid">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="RowBackground" Value="Transparent"/>
+      <Setter Property="AlternatingRowBackground" Value="#262626"/>
+      <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+      <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Line}"/>
+      <Setter Property="HeadersVisibility" Value="Column"/>
+      <Setter Property="CanUserAddRows" Value="False"/>
+      <Setter Property="CanUserDeleteRows" Value="False"/>
+      <Setter Property="AutoGenerateColumns" Value="False"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="RowHeight" Value="36"/>
+      <Setter Property="SelectionUnit" Value="FullRow"/>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="Background" Value="#262626"/>
+      <Setter Property="Padding" Value="8,8"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridColumnHeader">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{StaticResource Line}"
+                    BorderThickness="0,0,1,1" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="6,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridCell">
+            <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsSelected" Value="True">
+          <Setter Property="Background" Value="#123c58"/>
+          <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="DgCell" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="DgEdit" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+      <Setter Property="Padding" Value="4,3"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <TabControl x:Name="tabs" Grid.Row="0" Margin="10,8,10,0">
+      <TabItem Header="大模型">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,10,8,8">
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}"
+                           Text="① 逐键级 AI 重排（打字时候选排序）· 本地 Qwen3-1.7B"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="rerankStatus" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button x:Name="rerankToggle" Grid.Column="1" Content="开/关 本地进程"/>
+                </Grid>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,10,0,0"
+                           Text="逐键级仅本地可行（2026-11-22 实测：NPU TTFT/内存双硬伤、云端秒级 TTFT 均不达标），故不提供模型选择。语音整理不走这里（已纯云端化）。"/>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}"
+                           Text="② 语音识别（说话转文字）· 本地 whisper 优先，云端识别兜底"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="330" HorizontalAlignment="Left" Margin="0,0,12,0"/>
+                  <Button x:Name="asrApply" Grid.Column="2" Content="应用并重启服务" Margin="0,0,8,0"/>
+                  <Button x:Name="asrBrowse" Grid.Column="3" Content="浏览…"/>
+                </Grid>
+                <TextBlock x:Name="asrStatus" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
+                           Text="云端识别链（平台需在「模型配置」页填「识别模型」；本地失败/未配置或录音&gt;60s 时按序启用；列表序=优先序）"/>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="340"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <ListBox x:Name="lstAsr" Grid.Column="0" Height="100" Margin="0,0,12,0"/>
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                    <ComboBox x:Name="poolAsr" HorizontalAlignment="Stretch"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                      <Button x:Name="btnAsrAdd" Content="＋ 勾入" Margin="0,0,8,0"/>
+                      <Button x:Name="btnAsrDel" Content="✕ 移出"/>
+                    </StackPanel>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                    <Button x:Name="btnAsrUp" Content="▲ 上移" Margin="0,0,0,8"/>
+                    <Button x:Name="btnAsrDown" Content="▼ 下移"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="③ 语音输入整理（口语转书面）· 云端"/>
+                <TextBlock Style="{StaticResource SubText}"
+                           Text="云端整理链（平台需在「模型配置」页填「整理模型」；列表序=兜底顺序，未勾入的平台不参与整理）"/>
+                <Grid Margin="0,10,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="340"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <ListBox x:Name="lstCleanup" Grid.Column="0" Height="100" Margin="0,0,12,0"/>
+                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                    <ComboBox x:Name="poolCleanup" HorizontalAlignment="Stretch"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                      <Button x:Name="btnCleanupAdd" Content="＋ 勾入" Margin="0,0,8,0"/>
+                      <Button x:Name="btnCleanupDel" Content="✕ 移出"/>
+                    </StackPanel>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" VerticalAlignment="Top">
+                    <Button x:Name="btnCleanupUp" Content="▲ 上移" Margin="0,0,0,8"/>
+                    <Button x:Name="btnCleanupDown" Content="▼ 下移"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock x:Name="cleanupStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,6,0,0"
+                           Text="断网无需整理：全部失败自动上屏语音原文（2026-12-21 拍板撤本地整理退路）。新平台在「模型配置」页新增（填「整理模型」列）后此处勾入。"/>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="模型配置">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,10,8,8">
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="本地模型"/>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="localLlamaRow" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button x:Name="localLlamaBtn" Grid.Column="1" Content="开/关"/>
+                </Grid>
+                <Grid Margin="0,10,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="localWhisperRow" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button x:Name="localWhisperBtn" Grid.Column="1" Content="开/关"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}"
+                           Text="云端模型（按平台一行——同一平台可同时提供整理模型与识别模型，如 MiMo）"/>
+                <DataGrid x:Name="grid" Height="300">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="平台" Binding="{Binding name}" Width="110"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="整理模型" Binding="{Binding llm_model}" Width="130"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="整理超时ms" Binding="{Binding llm_timeout}" Width="86"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="识别模型" Binding="{Binding asr_model}" Width="130"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="识别超时ms" Binding="{Binding asr_timeout}" Width="86"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="地址（完整请求路径）" Binding="{Binding url}" Width="*"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="API KEY" Binding="{Binding key}" Width="150"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                    <DataGridTextColumn Header="扩展参数(JSON)" Binding="{Binding extra}" Width="130"
+                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
+                  </DataGrid.Columns>
+                </DataGrid>
+                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                  <Button x:Name="upBtn" Content="▲ 上移（清单序）" Margin="0,0,8,0"/>
+                  <Button x:Name="downBtn" Content="▼ 下移" Margin="0,0,8,0"/>
+                  <Button x:Name="addBtn" Content="＋ 新增平台" Margin="0,0,8,0"/>
+                  <Button x:Name="delBtn" Content="✕ 删除选中行" Margin="0,0,8,0"/>
+                  <Button x:Name="testBtn" Content="测试整理口" Margin="0,0,8,0"/>
+                  <Button x:Name="closeBtn" Content="关闭"/>
+                </StackPanel>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
+                           Text="「整理模型」「识别模型」各填各的（留空=该平台不参与该功能），填了再到页1②③ 勾入并排序才实际使用。KEY 明文存于本机清单文件；超时空白=服务端默认；extra=并入整理请求体的单行 JSON（识别链不注入）。"/>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+    <Border Grid.Row="1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Background="#1b1b1b">
+      <TextBlock x:Name="statusText" Margin="14,9" FontSize="12.5" Foreground="{StaticResource Sub}"
+                 TextTrimming="CharacterEllipsis"
+                 Text="自动保存已开启（改动即存，保存即生效）"/>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+$win = [System.Windows.Markup.XamlReader]::Parse($xamlStr)
+# 标题栏左上角+任务栏共用「灵」图标（与输入法任务栏按钮同源 icon.ico）；
+# 不设则挂 PowerShell 默认图标。目录自带副本，缺文件不碍启动。
+# 两层坑（2026-12-21 主人实机指认 + 截图取证）：
+# ① WPF Window.Icon 只把小图标送到标题栏，任务栏大图标链路在 powershell
+#    宿主下不通（WM_GETICON ICON_BIG 落空 → Explorer 回退 exe 默认图标）
+#    ——句柄建好后再补发 ICON_BIG+类图标。
+# ④ 尺寸槽坑（2026-12-21 主人截图指认任务栏发糊）：SHDefExtractIcon 的
+#    nIconSize 低字=大图、高字=小图，当时写反——16px 塞进大图槽，任务栏
+#    200% 要 48-64px 只能把 16px 硬放大，必糊。现弃 SHDefExtractIcon 改
+#    LoadImage 按 GetSystemMetrics(SM_CXICON/SM_CXSMICON) 逐槽取帧，尺寸
+#    随 DPI 走（200%=64/32），ico 十帧 16-256 正好命中，1:1 零缩放不发虚。
+# ② Win11「合并任务栏按钮」下 powershell 宿主窗口归并进 powershell.exe
+#    组，组按钮永远用 exe 图标，补发图标也轮不上显示——故给进程设显式
+#    AppUserModelID（须在窗显示前），任务栏即独立分组独立按钮。
+# ③ 位长坑（同日「点击出不来」真根因）：输入法管道服务是 32 位 python，
+#    它拼的 System32\powershell 被 WOW64 重定向成 32 位 PS，而
+#    SetClassLongPtrW 是 64 位专属导出——32 位宿主一调用即抛
+#    EntryPointNotFound，中断 ShowDialog 窗口连闪都没闪。故类图标按
+#    IntPtr.Size 分派双入口（32 位走 SetClassLongW），哪位宿主都活。
+$icoPath = Join-Path $PSScriptRoot "icon.ico"
+if (Test-Path $icoPath) {
+    $win.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create(
+        (New-Object System.Uri($icoPath)))
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class IconFix {
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")] private static extern IntPtr SetClassLong64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+    [DllImport("user32.dll", EntryPoint = "SetClassLongW")] private static extern int SetClassLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+    public static void SetClassLong(IntPtr hWnd, int nIndex, IntPtr dwNewLong) {
+        if (IntPtr.Size == 8) { SetClassLong64(hWnd, nIndex, dwNewLong); }
+        else { SetClassLong32(hWnd, nIndex, dwNewLong.ToInt32()); }
+    }
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
+    [DllImport("user32.dll")] public static extern IntPtr LoadImage(IntPtr hInst, string name, uint type, int cx, int cy, uint fuLoad);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
+}
+'@
+    # AUMID 必须赶在首窗显示前设，否则分组已定、改不回
+    $null = [IconFix]::SetCurrentProcessExplicitAppUserModelID("Lingxi.ConfigEditor")
+    $sendIcons = {
+        $h = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+        if ($h -eq [IntPtr]::Zero) { return }
+        # 尺寸问系统要（随 DPI 缩放）：200% 屏大图 64/小图 32，ico 有整帧，1:1 零缩放
+        $cxL = [IconFix]::GetSystemMetrics(11)   # SM_CXICON
+        $cxS = [IconFix]::GetSystemMetrics(49)   # SM_CXSMICON
+        $hl = [IconFix]::LoadImage([IntPtr]::Zero, $icoPath, 1, $cxL, $cxL, 0x10)   # IMAGE_ICON+LR_LOADFROMFILE
+        $hs = [IconFix]::LoadImage([IntPtr]::Zero, $icoPath, 1, $cxS, $cxS, 0x10)
+        if ($hl -ne [IntPtr]::Zero) {
+            $null = [IconFix]::SendMessage($h, 0x0080, [IntPtr]1, $hl)        # ICON_BIG → 任务栏
+            $null = [IconFix]::SetClassLong($h, -14, $hl)                     # GCLP_HICON
+        }
+        if ($hs -ne [IntPtr]::Zero) {
+            $null = [IconFix]::SendMessage($h, 0x0080, [IntPtr]::Zero, $hs)   # ICON_SMALL → 标题栏
+            $null = [IconFix]::SetClassLong($h, -34, $hs)                     # GCLP_HICONSM
+        }
+    }
+    $win.Add_SourceInitialized($sendIcons)
+    $win.Add_Loaded($sendIcons)
+}
+$grid = $win.FindName("grid")
+
+$Script:BrOk = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0x6c,0xcb,0x5f)
+$Script:BrErr = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0xff,0x8a,0x8a)
+$Script:BrSub = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0x9d,0x9d,0x9d)
+
+function Set-Status([string]$msg, [bool]$err) {
+    $statusText = $win.FindName("statusText")
+    $statusText.Text = $msg
+    $statusText.Foreground = $(if ($err) { $Script:BrErr } else { $Script:BrSub })
+}
+
+function Collect-RegistryFromRows {
+    $rows = @()
+    for ($i = 0; $i -lt $grid.Items.Count; $i++) {
+        $r = $grid.Items[$i]
+        $extraRaw = ([string]$r.extra).Trim()
+        if ($extraRaw -ne "") {
+            # 非法 JSON 拒绝写盘（server 端宽容忽略，但编辑器不替主人吞错误）
+            try { $null = ConvertFrom-Json $extraRaw }
+            catch {
+                Set-Status "第 $($i+1) 行 extra 不是合法 JSON，已暂缓保存：$extraRaw" $true
+                return $null
+            }
+        }
+        $rows += @{ name = ([string]$r.name).Trim()
+                    llm_model = ([string]$r.llm_model).Trim()
+                    llm_timeout = ([string]$r.llm_timeout).Trim()
+                    asr_model = ([string]$r.asr_model).Trim()
+                    asr_timeout = ([string]$r.asr_timeout).Trim()
+                    url = ([string]$r.url).Trim()
+                    key = ([string]$r.key)
+                    extra = $extraRaw }
+    }
+    return ,$rows
+}
+
+function Save-All([string]$why) {
+    # 清单落盘 + 按勾选态生成两条服务链 + 界面同步。一条出错不阻塞另一条。
+    try {
+        if (Test-ExternalEdit $Script:RegistryPath $Script:RegMtime) {
+            Set-Status "清单(cloud-models.conf)在外部被修改，已放弃本次覆盖（请关闭编辑器重新打开以加载新值）" $true
+            return $false
+        }
+        if ($grid.IsEditing) { $grid.CommitEdit() }
+        $rows = Collect-RegistryFromRows
+        if ($null -eq $rows) { return $false }
+        $Script:Registry = $rows
+        Save-ConfFile $Script:RegistryPath $Script:Registry $RegHeaderLines
+        $Script:RegMtime = Get-MtimeUtc $Script:RegistryPath
+        $warn = Prune-Sel
+        if (Test-ExternalEdit $Script:LlmChainPath $Script:LlmMtime) {
+            $warn += "整理链(cloud-llm.conf)在外部被改过，未重生成（重开编辑器加载）"
+        } else {
+            $crows = @()
+            foreach ($nm in $Script:SelLlm) { $p = Find-Platform $nm; if ($p -and (Has-LlmRole $p)) {
+                $crows += @{ name = $p.name; url = $p.url; model = $p.llm_model; key = $p.key; timeout = $p.llm_timeout; extra = $p.extra } } }
+            Save-ConfFile $Script:LlmChainPath $crows $LlmChainHeaderLines
+            $Script:LlmMtime = Get-MtimeUtc $Script:LlmChainPath
+        }
+        if (Test-ExternalEdit $Script:AsrChainPath $Script:AsrMtime) {
+            $warn += "识别链(cloud-asr.conf)在外部被改过，未重生成（重开编辑器加载）"
+        } else {
+            $arows = @()
+            foreach ($nm in $Script:SelAsr) { $p = Find-Platform $nm; if ($p -and (Has-AsrRole $p)) {
+                $arows += @{ name = $p.name; url = $p.url; model = $p.asr_model; key = $p.key; timeout = $p.asr_timeout; extra = "" } } }
+            Save-ConfFile $Script:AsrChainPath $arows $AsrChainHeaderLines
+            $Script:AsrMtime = Get-MtimeUtc $Script:AsrChainPath
+        }
+        $msg = ("已自动保存 {0}　{1}" -f (Get-Date -Format "HH:mm:ss"), $why)
+        if ($warn.Count -gt 0) { $msg += "　⚠ " + ($warn -join "；") }
+        Set-Status $msg $false
+        Sync-CloudUi
+        return $true
+    } catch {
+        Set-Status ("自动保存失败: {0}" -f $_.Exception.Message) $true
+        return $false
+    }
+}
+
+function Sync-CloudUi {
+    # 页1②③ 列表与候选池（池=清单中具备对应角色模型、未勾入的平台）
+    $Script:ComboSyncing = $true
+    $lstCleanup = $win.FindName("lstCleanup")
+    $poolCleanup = $win.FindName("poolCleanup")
+    $lstAsr = $win.FindName("lstAsr")
+    $poolAsr = $win.FindName("poolAsr")
+    $lstCleanup.Items.Clear()
+    foreach ($nm in $Script:SelLlm) { [void]$lstCleanup.Items.Add($nm) }
+    $poolCleanup.Items.Clear()
+    foreach ($r in $Script:Registry) {
+        if ((Has-LlmRole $r) -and -not ($Script:SelLlm -contains ([string]$r.name).Trim())) {
+            [void]$poolCleanup.Items.Add(([string]$r.name).Trim())
+        }
+    }
+    $lstAsr.Items.Clear()
+    foreach ($nm in $Script:SelAsr) { [void]$lstAsr.Items.Add($nm) }
+    $poolAsr.Items.Clear()
+    foreach ($r in $Script:Registry) {
+        if ((Has-AsrRole $r) -and -not ($Script:SelAsr -contains ([string]$r.name).Trim())) {
+            [void]$poolAsr.Items.Add(([string]$r.name).Trim())
+        }
+    }
+    # 保留选中（▲▼/勾入后重建列表不丢焦点——WinForms 轮实锤坑，同款修法）
+    if ($Script:KeepSelLlm -ne "") {
+        $i = $lstCleanup.Items.IndexOf($Script:KeepSelLlm)
+        if ($i -ge 0) { $lstCleanup.SelectedIndex = $i }
+        $Script:KeepSelLlm = ""
+    }
+    if ($Script:KeepSelAsr -ne "") {
+        $i = $lstAsr.Items.IndexOf($Script:KeepSelAsr)
+        if ($i -ge 0) { $lstAsr.SelectedIndex = $i }
+        $Script:KeepSelAsr = ""
+    }
+    $Script:ComboSyncing = $false
+    Update-CleanupStatus
+    Update-AsrCloudStatus
+}
+
+function Update-CleanupStatus {
+    $cleanupStatus = $win.FindName("cleanupStatus")
+    if ($Script:SelLlm.Count -eq 0) {
+        $cleanupStatus.Text = "⚠ 未勾选任何整理平台——整理无云端可用（建议至少勾入一个）"
+        return
+    }
+    $fallback = if ($Script:SelLlm.Count -gt 1) { "；兜底 = " + (($Script:SelLlm[1..($Script:SelLlm.Count-1)]) -join " → ") } else { "（无兜底）" }
+    $cleanupStatus.Text = "首选 = $($Script:SelLlm[0])$fallback（超时各按清单「整理超时ms」列）"
+}
+
+function Update-AsrCloudStatus {
+    $asrCloudStatus = $win.FindName("asrCloudStatus")
+    if ($Script:SelAsr.Count -eq 0) {
+        $asrCloudStatus.Text = "云端识别链为空——仅本地识别，whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
+        return
+    }
+    $asrCloudStatus.Text = "云端识别链 = " + (($Script:SelAsr) -join " → ") + "（本地失败/未配置或录音>60s 时按序启用）"
+}
+
+function Populate-Grid {
+    $Script:Rows.Clear()
+    foreach ($r in $Script:Registry) {
+        [void]$Script:Rows.Add([PSCustomObject]@{
+            name = [string]$r.name; llm_model = [string]$r.llm_model; llm_timeout = [string]$r.llm_timeout
+            asr_model = [string]$r.asr_model; asr_timeout = [string]$r.asr_timeout
+            url = [string]$r.url; key = [string]$r.key; extra = [string]$r.extra })
+    }
+}
+
+function Sync-AsrCombo {
+    # 下拉项 = models 目录 *.bin（按名排序）+ 清单外当前模型（绝对路径）
+    $Script:ComboSyncing = $true
+    $asrCombo = $win.FindName("asrCombo")
+    $cur = Resolve-WhisperModel
+    $asrCombo.Items.Clear()
+    if (Test-Path $Script:WhisperModelsDir) {
+        Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
+            Sort-Object Name |
+            ForEach-Object { [void]$asrCombo.Items.Add($_.Name) }
+    }
+    if ($cur -ne "") {
+        $curName = [IO.Path]::GetFileName($cur)
+        if ($asrCombo.Items.IndexOf($curName) -lt 0) { [void]$asrCombo.Items.Add($cur) }
+        $sel = $asrCombo.Items.IndexOf($curName)
+        if ($sel -lt 0) { $sel = $asrCombo.Items.IndexOf($cur) }
+        $asrCombo.SelectedIndex = $sel
+    }
+    $Script:ComboSyncing = $false
+}
+
+function Update-LocalStatus {
+    # 两族本地进程状态（页1① 与页2 本地组共用同一判定）
+    $rerankStatus = $win.FindName("rerankStatus")
+    $localLlamaRow = $win.FindName("localLlamaRow")
+    $asrStatus = $win.FindName("asrStatus")
+    $localWhisperRow = $win.FindName("localWhisperRow")
+    try {
+        $hh = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 2
+        $llamaOk = $true
+    } catch { $llamaOk = $false }
+    $llamaProc = Get-Process llama-server -ErrorAction SilentlyContinue
+    $pidTxt = if ($llamaProc) { " · PID " + ($llamaProc.Id -join "/") } else { "" }
+    $t = if ($llamaOk) { $Script:BrOk } else { $Script:BrErr }
+    $rerankStatus.Foreground = $t
+    $localLlamaRow.Foreground = $t
+    if ($llamaOk) {
+        $rerankStatus.Text = "运行中 · :8080 /health ok$pidTxt"
+        $localLlamaRow.Text = "llama.cpp · :8080 · Qwen3-1.7B（逐键级 AI 重排）· 运行中$pidTxt"
+    } else {
+        $rerankStatus.Text = "未运行——点「开/关 本地进程」拉起（逐键重排暂不可用，云端链不受影响）"
+        $localLlamaRow.Text = "llama.cpp · :8080 · Qwen3-1.7B（逐键级 AI 重排）· 未运行"
+    }
+
+    $wOk = $false
+    try {
+        $hw = Invoke-WebRequest -Uri "http://127.0.0.1:$($Script:WhisperPort)/health" -UseBasicParsing -TimeoutSec 2
+        $wOk = ($hw.StatusCode -eq 200)
+    } catch { }
+    $wm = Resolve-WhisperModel
+    $wmTxt = if ($wm -ne "") { [IO.Path]::GetFileName($wm) } else { "（模型缺失）" }
+    $envNote = if ($env:LINGXI_VOICE_ASR_MODEL) { " · env LINGXI_VOICE_ASR_MODEL 在设（voice.json 暂不生效）" } else { "" }
+    $tw = if ($wOk) { $Script:BrOk } else { $Script:BrErr }
+    $asrStatus.Foreground = $tw
+    $localWhisperRow.Foreground = $tw
+    if (-not (Test-Path $Script:WhisperExe)) {
+        $asrStatus.Text = "whisper-server.exe 未安装（$Script:WhisperExe）——转写直接走云端识别链"
+        $localWhisperRow.Text = "whisper · :9081 · 未安装（转写走云端识别链）"
+    } elseif ($wOk) {
+        $asrStatus.Text = "运行中 · :$($Script:WhisperPort) /health ok · 模型 $wmTxt$envNote"
+        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 运行中"
+    } else {
+        $asrStatus.Text = "未运行（转写自动落云端识别链）· 当前模型 $wmTxt"
+        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 未运行"
+    }
+}
+
+# ---- 页1① llama 开关（与页2 同一动作）----
+function Toggle-Llama {
+    if (Get-LlamaRunning) {
+        Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Seconds 1
+        Set-Status "本地大模型已关闭（逐键重排暂停；云端链照常）" $false
+    } else {
+        Start-Process cmd -ArgumentList "/c", ('"' + (Join-Path $Script:LlamaDir "start-llama-server.cmd") + '"') -WindowStyle Hidden
+        $ready = Wait-LlamaReady 15
+        if ($ready) {
+            Set-Status "本地大模型已开启（服务就绪 :8080）" $false
+        } else {
+            Set-Status "已拉起但服务未就绪（看 $(Join-Path $Script:LlamaDir 'llama-8080.log')）" $true
+        }
+    }
+    Update-LocalStatus
+}
+
+# ---- 页1② 识别模型应用（写 voice.json + 重启 whisper-server）----
+$win.FindName("asrApply").Add_Click({
+    $asrCombo = $win.FindName("asrCombo")
+    $item = [string]$asrCombo.SelectedItem
+    if ($item -eq "") { return }
+    $model = Resolve-ModelItem $item
+    if ($model -eq "" -or -not (Test-Path $model)) {
+        Set-Status "模型文件不存在：$model" $true
+        return
+    }
+    try {
+        Write-VoiceJson $model
+        if (Get-WhisperRunning) { $null = Stop-WhisperServer }
+        Start-WhisperServer $model
+        $ready = Wait-WhisperReady 25
+        Update-LocalStatus
+        if ($ready) {
+            Set-Status "识别模型已切换为 $([IO.Path]::GetFileName($model))（voice.json 已写，服务已重启就绪）" $false
+        } else {
+            Set-Status "已切换并拉起但服务未就绪（看 $Script:WhisperLog）" $true
+        }
+    } catch {
+        Set-Status "切换失败: $($_.Exception.Message)" $true
+    }
+})
+
+# ---- 页1② 浏览清单外 ggml（仅选中，应用时才重启）----
+$win.FindName("asrBrowse").Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Filter = "whisper 模型 (*.bin)|*.bin|全部文件 (*.*)|*.*"
+    if (Test-Path $Script:WhisperModelsDir) { $dlg.InitialDirectory = $Script:WhisperModelsDir }
+    if ($dlg.ShowDialog($win) -eq $true) {
+        $asrCombo = $win.FindName("asrCombo")
+        $Script:ComboSyncing = $true
+        if ($asrCombo.Items.IndexOf($dlg.FileName) -lt 0) { [void]$asrCombo.Items.Add($dlg.FileName) }
+        $asrCombo.SelectedItem = $dlg.FileName
+        $Script:ComboSyncing = $false
+        Set-Status "已选清单外模型，点「应用并重启服务」生效（写 voice.json + 重启 whisper-server）" $false
+    }
+})
+
+# ---- 页2 whisper 开关 ----
+$win.FindName("localWhisperBtn").Add_Click({
+    try {
+        if (Get-WhisperRunning) {
+            $null = Stop-WhisperServer
+            Set-Status "本地识别服务已关闭（转写自动落云端识别链）" $false
+        } else {
+            $model = Resolve-WhisperModel
+            if ($model -eq "") {
+                Set-Status "模型缺失（voice.json 与默认 large-v3-turbo 均不存在），无法拉起" $true
+            } else {
+                Start-WhisperServer $model
+                $ready = Wait-WhisperReady 25
+                if ($ready) {
+                    Set-Status "本地识别服务已开启（:$($Script:WhisperPort) 就绪）" $false
+                } else {
+                    Set-Status "已拉起但服务未就绪（看 $Script:WhisperLog）" $true
+                }
+            }
+        }
+    } catch {
+        Set-Status "whisper 开关失败: $($_.Exception.Message)" $true
+    }
+    Update-LocalStatus
+})
+
+# ---- 页1②③ 勾入/移出/排序（改动即存；KeepSel 保持选中不丢）----
+$win.FindName("btnAsrAdd").Add_Click({
+    $nm = [string]$win.FindName("poolAsr").SelectedItem
+    if ($nm -eq "") { return }
+    [void]$Script:SelAsr.Add($nm)
+    $Script:KeepSelAsr = $nm
+    $null = Save-All "「$nm」已勾入云端识别链"
+})
+$win.FindName("btnAsrDel").Add_Click({
+    $lstAsr = $win.FindName("lstAsr")
+    $nm = [string]$lstAsr.SelectedItem
+    if ($nm -eq "") { return }
+    $idx = $lstAsr.SelectedIndex
+    $Script:SelAsr.Remove($nm)
+    $remain = @($Script:SelAsr)
+    $Script:KeepSelAsr = $(if ($remain.Count -gt 0) { $remain[[Math]::Min($idx, $remain.Count - 1)] } else { "" })
+    $null = Save-All "「$nm」已移出云端识别链（清单保留）"
+})
+$win.FindName("btnAsrUp").Add_Click({
+    $lstAsr = $win.FindName("lstAsr")
+    $idx = $lstAsr.SelectedIndex
+    if ($idx -lt 0) { return }
+    $nm = [string]$Script:SelAsr[$idx]
+    Move-Sel $Script:SelAsr $idx ($idx - 1)
+    $Script:KeepSelAsr = $nm
+    $null = Save-All "云端识别链顺序已调整"
+})
+$win.FindName("btnAsrDown").Add_Click({
+    $lstAsr = $win.FindName("lstAsr")
+    $idx = $lstAsr.SelectedIndex
+    if ($idx -lt 0) { return }
+    $nm = [string]$Script:SelAsr[$idx]
+    Move-Sel $Script:SelAsr $idx ($idx + 1)
+    $Script:KeepSelAsr = $nm
+    $null = Save-All "云端识别链顺序已调整"
+})
+
+$win.FindName("btnCleanupAdd").Add_Click({
+    $nm = [string]$win.FindName("poolCleanup").SelectedItem
+    if ($nm -eq "") { return }
+    [void]$Script:SelLlm.Add($nm)
+    $Script:KeepSelLlm = $nm
+    $null = Save-All "「$nm」已勾入云端整理链"
+})
+$win.FindName("btnCleanupDel").Add_Click({
+    $lstCleanup = $win.FindName("lstCleanup")
+    $nm = [string]$lstCleanup.SelectedItem
+    if ($nm -eq "") { return }
+    $idx = $lstCleanup.SelectedIndex
+    $Script:SelLlm.Remove($nm)
+    $remain = @($Script:SelLlm)
+    $Script:KeepSelLlm = $(if ($remain.Count -gt 0) { $remain[[Math]::Min($idx, $remain.Count - 1)] } else { "" })
+    $null = Save-All "「$nm」已移出云端整理链（清单保留）"
+})
+$win.FindName("btnCleanupUp").Add_Click({
+    $lstCleanup = $win.FindName("lstCleanup")
+    $idx = $lstCleanup.SelectedIndex
+    if ($idx -lt 0) { return }
+    $nm = [string]$Script:SelLlm[$idx]
+    Move-Sel $Script:SelLlm $idx ($idx - 1)
+    $Script:KeepSelLlm = $nm
+    $null = Save-All "整理链顺序已调整"
+})
+$win.FindName("btnCleanupDown").Add_Click({
+    $lstCleanup = $win.FindName("lstCleanup")
+    $idx = $lstCleanup.SelectedIndex
+    if ($idx -lt 0) { return }
+    $nm = [string]$Script:SelLlm[$idx]
+    Move-Sel $Script:SelLlm $idx ($idx + 1)
+    $Script:KeepSelLlm = $nm
+    $null = Save-All "整理链顺序已调整"
+})
+
+# ---- 页2 云端平台网格（改动即存）----
+function Swap-Rows([int]$a, [int]$b) {
+    if ($a -lt 0 -or $b -lt 0 -or $a -ge $Script:Rows.Count -or $b -ge $Script:Rows.Count -or $a -eq $b) { return }
+    $tmp = $Script:Rows[$a]
+    $Script:Rows[$a] = $Script:Rows[$b]
+    $Script:Rows[$b] = $tmp
+    $grid.SelectedIndex = $b
+    Save-All "清单顺序已调整" | Out-Null
+}
+
+$win.FindName("upBtn").Add_Click({
+    $i = $grid.SelectedIndex
+    if ($i -ge 0) { Swap-Rows $i ($i - 1) }
+})
+$win.FindName("downBtn").Add_Click({
+    $i = $grid.SelectedIndex
+    if ($i -ge 0) { Swap-Rows $i ($i + 1) }
+})
+$win.FindName("addBtn").Add_Click({
+    [void]$Script:Rows.Add([PSCustomObject]@{ name = ""; llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = ""; url = ""; key = ""; extra = "" })
+    $grid.SelectedIndex = $grid.Items.Count - 1
+    $grid.ScrollIntoView($grid.SelectedItem)
+})
+$win.FindName("delBtn").Add_Click({
+    $i = $grid.SelectedIndex
+    if ($i -lt 0) { return }
+    if ($grid.IsEditing) { $grid.CommitEdit() }
+    $nm = [string]$Script:Rows[$i].name
+    $Script:Rows.RemoveAt($i)
+    Save-All "已删除平台「$nm」（清单与服务链同步更新；.bak 里还有上一版）" | Out-Null
+})
+$win.FindName("testBtn").Add_Click({
+    if ($grid.IsEditing) { $grid.CommitEdit() }
+    $i = $grid.SelectedIndex
+    if ($i -lt 0) { return }
+    $r = $Script:Rows[$i]
+    if (([string]$r.llm_model).Trim() -eq "") {
+        [void][System.Windows.MessageBox]::Show($win, "该平台未填「整理模型」，测试口不可用", "测试")
+        return
+    }
+    $p = @{ url = [string]$r.url; model = [string]$r.llm_model; key = [string]$r.key; extra = [string]$r.extra }
+    $res = Test-Endpoint $p
+    $tag = if ($res.ok) { "✅ 通过" } else { "❌ 失败" }
+    $icon = if ($res.ok) { [System.Windows.MessageBoxImage]::Information } else { [System.Windows.MessageBoxImage]::Error }
+    [void][System.Windows.MessageBox]::Show($win, "$tag`n$($res.msg)", ("测试 " + [string]$r.name), 'OK', $icon)
+})
+$win.FindName("closeBtn").Add_Click({ $win.Close() })
+
+$grid.Add_CellEditEnding({ Save-All "清单已更新" | Out-Null })
+# 关窗保存只在真使用时挂——AutoSaveTest 的 Close() 会触发 Closing，彼时探针
+# 路径已还原为真路径而内存还是探针状态，实测把探针数据写进真清单（2026-12-21
+# 污染事故根因；恢复过程见 WINDOWS §9 四轮条目）
+if (-not $AutoSaveTest) {
+    $win.Add_Closing({ Save-All "关窗保存" | Out-Null })
+}
+$win.Add_SourceInitialized({
+    # Win11 深色标题栏（主人黑色系拍板；DWMWA_USE_IMMERSIVE_DARK_MODE，旧
+    # build 走 19 新 build 走 20，两发都打）
+    try {
+        $h = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+        $one = [System.Int32]1
+        $null = [Win32.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$one, 4)
+        $null = [Win32.Dwm]::DwmSetWindowAttribute($h, 19, [ref]$one, 4)
+    } catch { }
+})
+
+$grid.ItemsSource = $Script:Rows
+
+# ---- 加载数据（探针自检路径跳过，由 AutoSaveTest 自行播种）----
+if (-not $AutoSaveTest) {
+    Load-All
+    Populate-Grid
+    Sync-CloudUi
+    Sync-AsrCombo
+    # 测试钩子：LINGXI_CONFIG_TAB=2 直开「模型配置」页（截图目检用，无副作用）
+    if ($env:LINGXI_CONFIG_TAB -eq "2") { $win.FindName("tabs").SelectedIndex = 1 }
+    $win.Add_Loaded({
+        Update-LocalStatus
+        # 后台 pythonw 拉起受 Windows 前台锁：窗口会开在当前全屏应用后面
+        # （2026-12-21 主人实机「点击出不来」的根因），Loaded 后短暂置顶
+        # 抢前再归还，任务栏橙闪变成真到前台
+        $win.Dispatcher.BeginInvoke([action] {
+            $win.Topmost = $true
+            $win.Activate()
+            $win.Topmost = $false
+        }) | Out-Null
+    })
+}
+
+# ---- 无 UI 自动保存验证：探针文件播种 → 改行对象 → 存 → 回读断言 ----
+if ($AutoSaveTest) {
+    # 先切全部探针路径再动 UI：任何保存都必须落探针文件，真 conf 不许被测试触碰
+    $origL = $Script:LlmChainPath; $origA = $Script:AsrChainPath
+    $origR = $Script:RegistryPath; $origV = $Script:VoiceJsonPath
+    $Script:LlmChainPath = Join-Path $env:TEMP "lingxi-at-llm.conf"
+    $Script:AsrChainPath = Join-Path $env:TEMP "lingxi-at-asr.conf"
+    $Script:RegistryPath = Join-Path $env:TEMP "lingxi-at-reg.conf"
+    $Script:VoiceJsonPath = Join-Path $env:TEMP "lingxi-at-voice.json"
+    foreach ($f in @($Script:LlmChainPath, $Script:AsrChainPath, $Script:RegistryPath, $Script:VoiceJsonPath)) {
+        if (Test-Path $f) { Remove-Item $f -Force }
+    }
+    Save-ConfFile $Script:LlmChainPath @(
+        @{ name = "MiMo"; url = "https://a.example/v1/chat/completions"; model = "m1"; key = "k1"; timeout = "10000"; extra = '{"thinking":{"type":"disabled"}}' },
+        @{ name = "DeepSeek"; url = "https://b.example/chat/completions"; model = "m2"; key = "k2"; timeout = ""; extra = "" }
+    ) $LlmChainHeaderLines
+    Save-ConfFile $Script:AsrChainPath @(
+        @{ name = "MiMo"; url = "https://a.example/v1/chat/completions"; model = "asr1"; key = "k1"; timeout = "6000"; extra = "" }
+    ) $AsrChainHeaderLines
+    Load-All
+    Populate-Grid
+    Sync-CloudUi
+    # ① 迁移合并：MiMo 一行带双角色；勾选态=原链
+    $ok = ($Script:Registry.Count -eq 2) -and
+          ($Script:Registry[0].name -eq "MiMo") -and ($Script:Registry[0].llm_model -eq "m1") -and
+          ($Script:Registry[0].asr_model -eq "asr1") -and ($Script:Registry[0].asr_timeout -eq "6000") -and
+          ($Script:SelLlm.Count -eq 2) -and ($Script:SelAsr.Count -eq 1)
+    # ② 行对象改值 → 自动保存 → 清单+链同步落盘
+    $row = $Script:Rows[1]
+    $row.llm_model = "probe-model"
+    $row.key = "probe-key-123"
+    $saved = Save-All "autosave-probe"
+    $reg2 = Read-ConfFile $Script:RegistryPath
+    $llm2 = Read-ConfFile $Script:LlmChainPath
+    $asr2 = Read-ConfFile $Script:AsrChainPath
+    $ok = $ok -and $saved -and
+          ($reg2.Count -eq 2) -and ($reg2[1].llm_model -eq "probe-model") -and ($reg2[1].key -eq "probe-key-123") -and
+          ($reg2[0].asr_model -eq "asr1") -and
+          ($llm2.Count -eq 2) -and ($llm2[0].name -eq "MiMo") -and ($llm2[1].model -eq "probe-model") -and
+          ($asr2.Count -eq 1) -and ($asr2[0].model -eq "asr1")
+    # ③ 排序 + 移出 → 链重生成
+    Move-Sel $Script:SelLlm 1 0
+    $Script:SelLlm.Remove("MiMo")
+    $null = Save-All "reorder-probe"
+    $llm3 = Read-ConfFile $Script:LlmChainPath
+    $ok = $ok -and ($llm3.Count -eq 1) -and ($llm3[0].name -eq "DeepSeek")
+    # ④ voice.json 回读（探针路径）
+    Write-VoiceJson "C:\models\probe-whisper.bin"
+    $vOk = ((Read-VoiceJson) -eq "C:\models\probe-whisper.bin")
+    # ⑤ 外部修改守卫：外部晚于基线 2s 写清单 → 再保存应被拒（不覆盖外部新值）
+    Start-Sleep -Seconds 3
+    [System.IO.File]::WriteAllText($Script:RegistryPath, "# external write`n[X]`n整理模型 = x", [System.Text.Encoding]::UTF8)
+    $rejected = -not (Save-All "external-probe")
+    $keptExternal = ((Get-Content $Script:RegistryPath -Raw -Encoding UTF8) -match "external write")
+    foreach ($f in @($Script:LlmChainPath, $Script:AsrChainPath, $Script:RegistryPath, $Script:VoiceJsonPath)) {
+        if (Test-Path $f) { Remove-Item $f -Force }
+    }
+    $Script:LlmChainPath = $origL; $Script:AsrChainPath = $origA
+    $Script:RegistryPath = $origR; $Script:VoiceJsonPath = $origV
+    if ($ok -and $vOk -and $rejected -and $keptExternal) {
+        Write-Host "AutoSaveTest: PASS（迁移合并 + 清单保存 + 双链生成 + 排序/移出 + voice.json + 外部守卫）"; $win.Close(); exit 0
+    }
+    Write-Host "AutoSaveTest: FAIL（reg=$ok vjson=$vOk rejected=$rejected keptExternal=$keptExternal）"; $win.Close(); exit 1
+}
+
+[void]$win.ShowDialog()

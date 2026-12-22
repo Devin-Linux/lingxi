@@ -1,0 +1,1 @@
+[incumbent-35b-q3] enhance N=100 有效率=100.0 垃圾=0 传输错=0 | p50=961.8 p95=1248.4 max=1425.8ms | 首 token≈583.2ms 吞吐≈44.3tok/s | voice N=20 合格=100.0 p95=1084.9ms | VRAM peak=12801MiB Δ=12801MiB

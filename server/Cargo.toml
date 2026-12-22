@@ -1,0 +1,17 @@
+[package]
+name = "lingxi-server"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "lingxi_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "lingxi-server"
+path = "src/main.rs"
+
+[dependencies]
+lingxi-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

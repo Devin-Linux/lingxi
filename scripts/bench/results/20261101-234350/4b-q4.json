@@ -1,0 +1,1650 @@
+{
+  "enhance": {
+    "garbage": 1,
+    "line_total": 300,
+    "line_valid": 256,
+    "max_ms": 862.1,
+    "mean_first_token_ms": 70.2,
+    "mean_prompt_ms": 57.2,
+    "mean_tok_s": 76.9,
+    "n": 100,
+    "p50_ms": 320.1,
+    "p95_ms": 537.8,
+    "transport_err": 0,
+    "valid_inputs": 99,
+    "valid_rate_pct": 99.0
+  },
+  "enhance_cases": [
+    {
+      "id": "e01",
+      "input": "woxiangmingtianqugongyuan",
+      "ms": 290.7,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 232.9,
+      "predicted_n": 18.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "我想明天去公园",
+        "我想明天去公园玩",
+        "我打算明天去公园逛逛"
+      ]
+    },
+    {
+      "id": "e02",
+      "input": "woxiangmingtianqugongyua",
+      "ms": 334.2,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 274.0,
+      "predicted_n": 21.0,
+      "prompt_ms": 58.2,
+      "sentences": [
+        "我想明天去公园啊",
+        "我明天打算去公园玩呢",
+        "明天我准备去公园逛逛"
+      ]
+    },
+    {
+      "id": "e03",
+      "input": "woxiangmingtianqugongyu",
+      "ms": 290.8,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 232.9,
+      "predicted_n": 18.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "我想明天去公园",
+        "我想明天去公园玩",
+        "我打算明天去公园逛逛"
+      ]
+    },
+    {
+      "id": "e04",
+      "input": "deyishixian",
+      "ms": 210.5,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 152.6,
+      "predicted_n": 12.0,
+      "prompt_ms": 55.9,
+      "sentences": [
+        "第一是现",
+        "第一就是现在",
+        "第一个就是现在"
+      ]
+    },
+    {
+      "id": "e05",
+      "input": "dacaixiaoyong",
+      "ms": 311.7,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 249.2,
+      "predicted_n": 19.0,
+      "prompt_ms": 60.5,
+      "sentences": [
+        "大材小用",
+        "大材小用了"
+      ]
+    },
+    {
+      "id": "e06",
+      "input": "youhuafangan",
+      "ms": 304.3,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 246.9,
+      "predicted_n": 19.0,
+      "prompt_ms": 55.5,
+      "sentences": [
+        "你画个方安",
+        "你画个方框",
+        "你画个方框吧"
+      ]
+    },
+    {
+      "id": "e07",
+      "input": "zhuyixiufu",
+      "ms": 358.1,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 300.6,
+      "predicted_n": 23.0,
+      "prompt_ms": 55.5,
+      "sentences": [
+        "朱一修福",
+        "朱一修福了"
+      ]
+    },
+    {
+      "id": "e08",
+      "input": "jianchayixia",
+      "ms": 170.1,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 111.6,
+      "predicted_n": 9.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "检查一下",
+        "查一下",
+        "看看有没有问题"
+      ]
+    },
+    {
+      "id": "e09",
+      "input": "keyizhijiefuzhi",
+      "ms": 278.1,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 219.3,
+      "predicted_n": 17.0,
+      "prompt_ms": 56.4,
+      "sentences": [
+        "可以一直接住它",
+        "你可以一直接着它",
+        "你可以一直接着它不放"
+      ]
+    },
+    {
+      "id": "e10",
+      "input": "womendeguihuaganhuoxiehaoworangwo",
+      "ms": 414.1,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 354.8,
+      "predicted_n": 27.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "我们的规划方案写好了，我让我",
+        "我们的规划方案已经写好，我让我"
+      ]
+    },
+    {
+      "id": "e11",
+      "input": "xinrenwuruherangxinrenwu",
+      "ms": 416.7,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 358.6,
+      "predicted_n": 27.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "新仁无如合新仁无"
+      ]
+    },
+    {
+      "id": "e12",
+      "input": "qibushigenghao",
+      "ms": 263.9,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 205.9,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "这并不更好",
+        "这其实没变好",
+        "这反而更糟了"
+      ]
+    },
+    {
+      "id": "e13",
+      "input": "quanbuyongzhege",
+      "ms": 223.9,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 165.7,
+      "predicted_n": 13.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "全部不用这个",
+        "全部别用这个",
+        "千万别用这个"
+      ]
+    },
+    {
+      "id": "e14",
+      "input": "yenefangdexiazheyangquanbushurufa",
+      "ms": 467.6,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 408.5,
+      "predicted_n": 31.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "叶呢，放下的这样全部数入法",
+        "叶呢，放下的这些全都算进去",
+        "叶呢，放下的这些全数纳入"
+      ]
+    },
+    {
+      "id": "e15",
+      "input": "zhegeyuanbandewenjianwodexianka",
+      "ms": 386.2,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 327.1,
+      "predicted_n": 25.0,
+      "prompt_ms": 57.2,
+      "sentences": [
+        "这个幼儿园的画面我的先卡",
+        "这个幼儿园的画面我这边先卡一下",
+        "这个幼儿园的画面我这边先卡住"
+      ]
+    },
+    {
+      "id": "e16",
+      "input": "haiburuzhijie",
+      "ms": 224.1,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 166.0,
+      "predicted_n": 13.0,
+      "prompt_ms": 56.2,
+      "sentences": [
+        "海不拒水",
+        "海不拒绝",
+        "大海从不拒绝"
+      ]
+    },
+    {
+      "id": "e17",
+      "input": "yongdeshizhege",
+      "ms": 211.4,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 152.5,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.5,
+      "sentences": [
+        "用的就是这个",
+        "用的就是这一个",
+        "用的就是这一个东西"
+      ]
+    },
+    {
+      "id": "e18",
+      "input": "nizaizhaoxianebing",
+      "ms": 265.7,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 207.2,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "你在找现病",
+        "你在找现成的病",
+        "你在找什么病"
+      ]
+    },
+    {
+      "id": "e19",
+      "input": "nanishuodezhelianggexiaochicun",
+      "ms": 386.1,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 327.7,
+      "predicted_n": 25.0,
+      "prompt_ms": 56.4,
+      "sentences": [
+        "你说的这两个小字存",
+        "你刚才说的这两个小字存",
+        "你刚才说的这两个小字都存哪了"
+      ]
+    },
+    {
+      "id": "e20",
+      "input": "youmeiyouheshide",
+      "ms": 210.1,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 152.2,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "你有没有合适的"
+      ]
+    },
+    {
+      "id": "e21",
+      "input": "kankanzhegexiliede",
+      "ms": 211.7,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 152.8,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.9,
+      "sentences": [
+        "看看这个系列",
+        "瞧瞧这一组",
+        "看看这一批"
+      ]
+    },
+    {
+      "id": "e22",
+      "input": "zhegerenwuyonglai",
+      "ms": 210.4,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 152.3,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.2,
+      "sentences": [
+        "这个人没用来",
+        "这人没啥用处",
+        "这人白用了"
+      ]
+    },
+    {
+      "id": "e23",
+      "input": "lingkaiyigerenwuzhuanmenyonglaizhixing",
+      "ms": 320.1,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 260.7,
+      "predicted_n": 20.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "打开一个人物菜单用来执行",
+        "打开一个人物菜单来执行",
+        "打开人物菜单进行执行"
+      ]
+    },
+    {
+      "id": "e24",
+      "input": "xiangmwenjianjiazhongzheyawokeyi",
+      "ms": 320.1,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 260.9,
+      "predicted_n": 20.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "想问见家中这呀我",
+        "想问问家里这有什么呀",
+        "想问问家里有什么"
+      ]
+    },
+    {
+      "id": "e25",
+      "input": "youhuafanganzhijie",
+      "ms": 265.0,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 206.3,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.9,
+      "sentences": [
+        "你话方便直接",
+        "你话方便直讲",
+        "你话直接说吧"
+      ]
+    },
+    {
+      "id": "e26",
+      "input": "ganjueyouxiedacaixiaoyongle",
+      "ms": 331.5,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 273.4,
+      "predicted_n": 21.0,
+      "prompt_ms": 56.2,
+      "sentences": [
+        "感觉有些大材小用了",
+        "感觉有点大材小用了",
+        "感觉有点大材小用"
+      ]
+    },
+    {
+      "id": "e27",
+      "input": "damoxingganzhegeshiqing",
+      "ms": 309.0,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 246.6,
+      "predicted_n": 19.0,
+      "prompt_ms": 60.2,
+      "sentences": [
+        "大魔王拿着这个神器",
+        "大魔王拿着这个宝贝",
+        "大魔王手里握着这件神器"
+      ]
+    },
+    {
+      "id": "e28",
+      "input": "shihededamoxing",
+      "ms": 209.6,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 152.0,
+      "predicted_n": 12.0,
+      "prompt_ms": 55.7,
+      "sentences": [
+        "适合的大模型"
+      ]
+    },
+    {
+      "id": "e29",
+      "input": "yidainyidianshibangwozhaoyixia",
+      "ms": 413.9,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 354.6,
+      "predicted_n": 27.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "一代人一点是帮我看一下",
+        "一代人，能帮我看看吗？",
+        "能不能麻烦您帮我看一下这一代？"
+      ]
+    },
+    {
+      "id": "e30",
+      "input": "dexiangfadeyishixianzuiguanjiande",
+      "ms": 252.4,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 193.3,
+      "predicted_n": 15.0,
+      "prompt_ms": 57.2,
+      "sentences": [
+        "想法的第一步是显现",
+        "想法的第一步是展现",
+        "想法的第一步是呈现"
+      ]
+    },
+    {
+      "id": "e31",
+      "input": "fanganwozhujianwanshanbazhexieyouliang",
+      "ms": 521.0,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 462.3,
+      "predicted_n": 35.0,
+      "prompt_ms": 56.8,
+      "sentences": [
+        "防范我住间万山巴着这些有利",
+        "防范我住间万山巴着这些有利点",
+        "防范我住间万山巴着这些有利之处"
+      ]
+    },
+    {
+      "content": "ang ai jin fan xian bang wo xie yi fen you hua\nang ai jin fan xian bang wo xie yi fen you hua\nang ai jin fan xian bang wo xie yi fen you hua",
+      "id": "e32",
+      "input": "angaijinfanxianbangwoxieyifenyouhua",
+      "ms": 698.8,
+      "n_syl": 12,
+      "ok": false,
+      "predicted_ms": 639.5,
+      "predicted_n": 48.0,
+      "prompt_ms": 57.4
+    },
+    {
+      "id": "e33",
+      "input": "dezuofashejibingmeiyoufahui",
+      "ms": 508.1,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 449.7,
+      "predicted_n": 34.0,
+      "prompt_ms": 56.5,
+      "sentences": [
+        "做法设计并没有法回",
+        "做法设计没法回",
+        "做法设计没有法回"
+      ]
+    },
+    {
+      "id": "e34",
+      "input": "shangyoumeiyouxiangguandelunwenhuozhe",
+      "ms": 333.1,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 274.2,
+      "predicted_n": 21.0,
+      "prompt_ms": 57.0,
+      "sentences": [
+        "山上有没有相关的论文或者著作",
+        "山上有没有相关的论文或书籍"
+      ]
+    },
+    {
+      "id": "e35",
+      "input": "yunyongdechayixia",
+      "ms": 425.8,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 368.1,
+      "predicted_n": 28.0,
+      "prompt_ms": 55.9,
+      "sentences": [
+        "云涌的刹那一夏"
+      ]
+    },
+    {
+      "id": "e36",
+      "input": "fuzhuzengqizaishurufazhongshi",
+      "ms": 455.2,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 395.9,
+      "predicted_n": 30.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "扶植增资在树如法中事",
+        "扶植增资在树立如法之中",
+        "扶持增资，在于树立如法之规"
+      ]
+    },
+    {
+      "id": "e37",
+      "input": "zidongqidong",
+      "ms": 268.7,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 210.5,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "子东骑东",
+        "子东骑着东",
+        "子东骑着东边"
+      ]
+    },
+    {
+      "id": "e38",
+      "input": "lingxiyuyindamoxingshifoukaiji",
+      "ms": 339.1,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 273.9,
+      "predicted_n": 21.0,
+      "prompt_ms": 62.6,
+      "sentences": [
+        "聆听雨音大吗？",
+        "雨声听起来大不大？",
+        "你觉得雨声很大吗？"
+      ]
+    },
+    {
+      "id": "e39",
+      "input": "yaotijiaogongzuozheyangfangbianxiaci",
+      "ms": 346.7,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 287.0,
+      "predicted_n": 22.0,
+      "prompt_ms": 57.8,
+      "sentences": [
+        "要提交工作者这样方面下次",
+        "要提交工作者这方面下次"
+      ]
+    },
+    {
+      "id": "e40",
+      "input": "gaidongxiufuhouzhuyao",
+      "ms": 521.9,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 463.7,
+      "predicted_n": 35.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "盖东修福后主要",
+        "盖东修完福之后主要",
+        "盖东修完福后主要的事情"
+      ]
+    },
+    {
+      "id": "e41",
+      "input": "fuchayixiaxiangm",
+      "ms": 360.4,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 301.9,
+      "predicted_n": 23.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "扶查一下想吗",
+        "扶查一下，想吗？",
+        "扶查一下，你想了吗？"
+      ]
+    },
+    {
+      "id": "e42",
+      "input": "nizhaowoewoyoushi",
+      "ms": 439.8,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 381.2,
+      "predicted_n": 29.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "你找我的我有事",
+        "你找我，我有点事",
+        "你找我，我有点事要办"
+      ]
+    },
+    {
+      "id": "e43",
+      "input": "meiyouxiufudehuahuazhuyixiufu",
+      "ms": 319.7,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 260.2,
+      "predicted_n": 20.0,
+      "prompt_ms": 57.6,
+      "sentences": [
+        "没有幸福的娃娃只追求幸福",
+        "没有幸福的娃娃只想要幸福",
+        "没幸福的娃娃只想幸福"
+      ]
+    },
+    {
+      "id": "e44",
+      "input": "qitawentineyoumeiyouxiufuruo",
+      "ms": 319.0,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 260.4,
+      "predicted_n": 20.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "他问题目有没有休息",
+        "他问题目有没有休息的",
+        "他问这道题有没有休息"
+      ]
+    },
+    {
+      "id": "e45",
+      "input": "gexiaoshihaimeidaone",
+      "ms": 265.3,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 207.0,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "哥哥还没到呢",
+        "哥哥还没来啊",
+        "哥哥怎么还没到呀"
+      ]
+    },
+    {
+      "id": "e46",
+      "input": "wozaidadianhua",
+      "ms": 265.2,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 206.4,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.8,
+      "sentences": [
+        "我在大点画",
+        "我在大点画画",
+        "我在大点那里画画"
+      ]
+    },
+    {
+      "id": "e47",
+      "input": "shurufayuyinshurufa",
+      "ms": 429.0,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 369.8,
+      "predicted_n": 28.0,
+      "prompt_ms": 57.0,
+      "sentences": [
+        "书入法与音书入法",
+        "书入法同音书入法",
+        "书入法与音书入法一样"
+      ]
+    },
+    {
+      "id": "e48",
+      "input": "dejiaoducishurufazhuyaoweipinyin",
+      "ms": 345.7,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 286.7,
+      "predicted_n": 22.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "度数次数的书法主要为拼音",
+        "度数次数书法主要用拼音",
+        "度数次数书法主要靠拼音"
+      ]
+    },
+    {
+      "id": "e49",
+      "input": "jianchayixiazhegexiangmcongshurufa",
+      "ms": 320.5,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 261.0,
+      "predicted_n": 20.0,
+      "prompt_ms": 57.6,
+      "sentences": [
+        "检查一下这个相框书法",
+        "看看这个相框里的书法",
+        "瞧瞧这相框中的书法"
+      ]
+    },
+    {
+      "id": "e50",
+      "input": "mazaigeiwodadianhua",
+      "ms": 251.7,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 192.7,
+      "predicted_n": 15.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "马上给我打电话",
+        "快给我打个电话",
+        "赶紧给我拨个电话"
+      ]
+    },
+    {
+      "id": "e51",
+      "input": "nizhaogeimadadianhuale",
+      "ms": 441.3,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 382.3,
+      "predicted_n": 29.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "你找给马达打电话了",
+        "你给马达打电话了",
+        "你给马达拨了个电话"
+      ]
+    },
+    {
+      "id": "e52",
+      "input": "zaifangzhizaiqiudexiafang",
+      "ms": 305.6,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 245.9,
+      "predicted_n": 19.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "在放纸在球的下方",
+        "把纸放在球的下面",
+        "纸被放在了球的下面"
+      ]
+    },
+    {
+      "id": "e53",
+      "input": "liangbianjianjianyanshenyuyin",
+      "ms": 534.4,
+      "n_syl": 8,
+      "ok": true,
+      "predicted_ms": 475.8,
+      "predicted_n": 36.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "两遍减减严身与音"
+      ]
+    },
+    {
+      "id": "e54",
+      "input": "bowentiaoyueshuipingfangmzaiqiude",
+      "ms": 481.9,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 422.4,
+      "predicted_n": 32.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "波文调阅水平房码在球的",
+        "波文调阅水平房码在球上"
+      ]
+    },
+    {
+      "id": "e55",
+      "input": "yugeyigeyuanxingdeqiushangmianyou",
+      "ms": 332.9,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 273.6,
+      "predicted_n": 21.0,
+      "prompt_ms": 57.3,
+      "sentences": [
+        "有一个圆形的球上面有"
+      ]
+    },
+    {
+      "id": "e56",
+      "input": "shixianshidehuamianwoxiwangshi",
+      "ms": 404.6,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 341.4,
+      "predicted_n": 26.0,
+      "prompt_ms": 61.3,
+      "sentences": [
+        "实现时的画面我希望是",
+        "实现那一刻的样子，我希望是",
+        "实现时的场景，我希望是"
+      ]
+    },
+    {
+      "id": "e57",
+      "input": "zhegebujuyoukejiganyuyinshuru",
+      "ms": 401.5,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 341.8,
+      "predicted_n": 26.0,
+      "prompt_ms": 57.7,
+      "sentences": [
+        "这个按钮没有可击感应区域",
+        "这个按钮没有可击感应区",
+        "这个按钮没反应"
+      ]
+    },
+    {
+      "id": "e58",
+      "input": "meifadiaoyonglingxishurufa",
+      "ms": 440.5,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 381.9,
+      "predicted_n": 29.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "没发现有用的练习书如法"
+      ]
+    },
+    {
+      "id": "e59",
+      "input": "wogangzhuxiaole",
+      "ms": 237.9,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 179.5,
+      "predicted_n": 14.0,
+      "prompt_ms": 56.5,
+      "sentences": [
+        "我刚注册了",
+        "我刚刚注册了",
+        "我刚才注册好了"
+      ]
+    },
+    {
+      "id": "e60",
+      "input": "youmeiyoubiyao",
+      "ms": 291.5,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 233.2,
+      "predicted_n": 18.0,
+      "prompt_ms": 56.4,
+      "sentences": [
+        "你没有必要",
+        "你不必",
+        "没必要"
+      ]
+    },
+    {
+      "id": "e61",
+      "input": "xitongtishishuoyaoanzhuangni",
+      "ms": 265.2,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 206.5,
+      "predicted_n": 16.0,
+      "prompt_ms": 56.8,
+      "sentences": [
+        "系统提示要安装你",
+        "系统提示你需要安装"
+      ]
+    },
+    {
+      "id": "e62",
+      "input": "shurufajianchayixiawenti",
+      "ms": 266.9,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 207.9,
+      "predicted_n": 16.0,
+      "prompt_ms": 57.1,
+      "sentences": [
+        "深入检查一下题目",
+        "再仔细看看这道题",
+        "把题目仔细核对一遍"
+      ]
+    },
+    {
+      "id": "e63",
+      "input": "deshihaishi",
+      "ms": 170.4,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 112.2,
+      "predicted_n": 9.0,
+      "prompt_ms": 56.3,
+      "sentences": [
+        "那是还是"
+      ]
+    },
+    {
+      "id": "e64",
+      "input": "shurufameifa",
+      "ms": 295.8,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 233.9,
+      "predicted_n": 18.0,
+      "prompt_ms": 60.0,
+      "sentences": [
+        "书如发没发",
+        "书像头发没剪",
+        "书里的头发没剪"
+      ]
+    },
+    {
+      "id": "e65",
+      "input": "bianchenglepinyin",
+      "ms": 210.1,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 152.2,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.0,
+      "sentences": [
+        "变成了拼音",
+        "已经转成拼音了"
+      ]
+    },
+    {
+      "id": "e66",
+      "input": "xitongchongqizhihoumorenshurufa",
+      "ms": 401.1,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 341.7,
+      "predicted_n": 26.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "系统重启后，有人数入法",
+        "系统重启后，有人数进去了",
+        "系统重启后，有人趁机混入"
+      ]
+    },
+    {
+      "id": "e67",
+      "input": "shurufaxian",
+      "ms": 171.1,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 112.6,
+      "predicted_n": 9.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "显现出来",
+        "显现出来了"
+      ]
+    },
+    {
+      "id": "e68",
+      "input": "balingxishurufashezhiweimoren",
+      "ms": 535.6,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 476.4,
+      "predicted_n": 36.0,
+      "prompt_ms": 57.3,
+      "sentences": [
+        "把零写书如法视为罪犯"
+      ]
+    },
+    {
+      "id": "e69",
+      "input": "shejidehaikeyidanshidanshiwozhe",
+      "ms": 454.2,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 395.1,
+      "predicted_n": 30.0,
+      "prompt_ms": 57.2,
+      "sentences": [
+        "她的海可以当诗，诗我着",
+        "她的海能当诗，诗我着",
+        "她的海可以化作诗，诗我着"
+      ]
+    },
+    {
+      "id": "e70",
+      "input": "gongnengfangmkeyi",
+      "ms": 291.4,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 232.9,
+      "predicted_n": 18.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "功能房可以",
+        "功能房是可以的",
+        "功能房能够"
+      ]
+    },
+    {
+      "id": "e71",
+      "input": "shurufashishenmeshurufa",
+      "ms": 265.5,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 206.1,
+      "predicted_n": 16.0,
+      "prompt_ms": 57.0,
+      "sentences": [
+        "读书是什么书法",
+        "读书就是写字",
+        "读书这项技艺究竟如何才算好"
+      ]
+    },
+    {
+      "id": "e72",
+      "input": "shichangshangshoufeidepingjiahaodeyuyin",
+      "ms": 457.2,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 397.9,
+      "predicted_n": 30.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "集市上收废品的平价好鱼印"
+      ]
+    },
+    {
+      "id": "e73",
+      "input": "wenzianci",
+      "ms": 251.4,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 192.6,
+      "predicted_n": 15.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "文字安辞",
+        "文字安其辞",
+        "文字安顿辞藻"
+      ]
+    },
+    {
+      "id": "e74",
+      "input": "woshuohuadewenzi",
+      "ms": 252.4,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 193.0,
+      "predicted_n": 15.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "我说话的文字",
+        "我说的话",
+        "我说的文字"
+      ]
+    },
+    {
+      "id": "e75",
+      "input": "tiaoyueranhoutongbuzaixiafangxianshichu",
+      "ms": 483.4,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 422.9,
+      "predicted_n": 32.0,
+      "prompt_ms": 58.6,
+      "sentences": [
+        "调阅之后，同不再下方先显示处",
+        "调阅后，同不再下方先显示",
+        "调阅后，同不再先显示于下方"
+      ]
+    },
+    {
+      "id": "e76",
+      "input": "wozhebianshuohuazhebianhuiyoulingdongde",
+      "ms": 388.5,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 329.0,
+      "predicted_n": 25.0,
+      "prompt_ms": 57.6,
+      "sentences": [
+        "我这边说话，那边会有回应",
+        "我这边说，那边就会动",
+        "我这边说句话，那边就有动静"
+      ]
+    },
+    {
+      "id": "e77",
+      "input": "houchengxianchunazhongkuxuandekejigan",
+      "ms": 568.8,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 503.8,
+      "predicted_n": 38.0,
+      "prompt_ms": 63.1,
+      "sentences": [
+        "候成宪春啊，钟克选的机械干",
+        "候成宪春啊，钟克选那机械活儿",
+        "候成宪春啊，钟克选在搞机械"
+      ]
+    },
+    {
+      "id": "e78",
+      "input": "woxianganxia",
+      "ms": 278.9,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 220.1,
+      "predicted_n": 17.0,
+      "prompt_ms": 56.9,
+      "sentences": [
+        "我想安下",
+        "我想把心安顿下来",
+        "我想找个地方安身"
+      ]
+    },
+    {
+      "id": "e79",
+      "input": "butaiheshiyoumeiyouqitafangan",
+      "ms": 332.3,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 273.7,
+      "predicted_n": 21.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "不是合适，也没有其他方案",
+        "并非合适，并无其他办法",
+        "没有合适的，也没别的法子"
+      ]
+    },
+    {
+      "id": "e80",
+      "input": "shiyongshiyongmaikefen",
+      "ms": 197.7,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 138.7,
+      "predicted_n": 11.0,
+      "prompt_ms": 56.8,
+      "sentences": [
+        "使用试用品",
+        "试用一下",
+        "试试买份"
+      ]
+    },
+    {
+      "id": "e81",
+      "input": "xiangmqinggeiqibianxietishici",
+      "ms": 333.6,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 274.5,
+      "predicted_n": 21.0,
+      "prompt_ms": 57.2,
+      "sentences": [
+        "想请给边写诗词",
+        "想请给边写诗",
+        "想请给边写首诗"
+      ]
+    },
+    {
+      "id": "e82",
+      "input": "zhenglixiawo",
+      "ms": 236.6,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 178.8,
+      "predicted_n": 14.0,
+      "prompt_ms": 55.9,
+      "sentences": [
+        "正底下我",
+        "我身下正",
+        "我身下正是"
+      ]
+    },
+    {
+      "id": "e83",
+      "input": "woruheshiyongyuyinshuru",
+      "ms": 305.7,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 247.0,
+      "predicted_n": 19.0,
+      "prompt_ms": 56.8,
+      "sentences": [
+        "我如何用于音乐如",
+        "我该怎么用在音乐上",
+        "我该如何在音乐里使用"
+      ]
+    },
+    {
+      "id": "e84",
+      "input": "shurufashipeide",
+      "ms": 333.7,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 274.4,
+      "predicted_n": 21.0,
+      "prompt_ms": 57.4,
+      "sentences": [
+        "书如发势配得"
+      ]
+    },
+    {
+      "id": "e85",
+      "input": "kuaijiekuaizhuanmenyonglaiqidongwei",
+      "ms": 428.1,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 369.3,
+      "predicted_n": 28.0,
+      "prompt_ms": 56.9,
+      "sentences": [
+        "快接快转门用来起动为",
+        "快接快转门用来启动为",
+        "快接快转门用来启动作为"
+      ]
+    },
+    {
+      "id": "e86",
+      "input": "lenizaizhuomxinjianxinjianyige",
+      "ms": 253.3,
+      "n_syl": 11,
+      "ok": true,
+      "predicted_ms": 193.0,
+      "predicted_n": 15.0,
+      "prompt_ms": 58.1,
+      "sentences": [
+        "你在桌子上新建一个"
+      ]
+    },
+    {
+      "id": "e87",
+      "input": "gounixianshishiwo",
+      "ms": 292.1,
+      "n_syl": 6,
+      "ok": true,
+      "predicted_ms": 233.2,
+      "predicted_n": 18.0,
+      "prompt_ms": 56.9,
+      "sentences": [
+        "勾你现时是我"
+      ]
+    },
+    {
+      "id": "e88",
+      "input": "diaoyongshiyong",
+      "ms": 198.7,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 140.6,
+      "predicted_n": 11.0,
+      "prompt_ms": 56.1,
+      "sentences": [
+        "调动是使用",
+        "调动就是使用",
+        "调动也就是使用"
+      ]
+    },
+    {
+      "id": "e89",
+      "input": "duoshaoxiancunwohuangexiaoxiede",
+      "ms": 589.0,
+      "n_syl": 10,
+      "ok": true,
+      "predicted_ms": 529.5,
+      "predicted_n": 40.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "多少仙村我黄娥小谢的"
+      ]
+    },
+    {
+      "id": "e90",
+      "input": "nixuyaoshiyong",
+      "ms": 210.6,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 152.3,
+      "predicted_n": 12.0,
+      "prompt_ms": 56.4,
+      "sentences": [
+        "你需要使用",
+        "你想使用",
+        "你想用"
+      ]
+    },
+    {
+      "id": "e91",
+      "input": "bendidamoxingyiyi",
+      "ms": 295.8,
+      "n_syl": 7,
+      "ok": true,
+      "predicted_ms": 233.4,
+      "predicted_n": 18.0,
+      "prompt_ms": 60.4,
+      "sentences": [
+        "本地大模行一一"
+      ]
+    },
+    {
+      "id": "e92",
+      "input": "jihuakaishi",
+      "ms": 197.4,
+      "n_syl": 4,
+      "ok": true,
+      "predicted_ms": 139.3,
+      "predicted_n": 11.0,
+      "prompt_ms": 56.1,
+      "sentences": [
+        "计划开始",
+        "计划开始了",
+        "咱们计划要开始了"
+      ]
+    },
+    {
+      "id": "e93",
+      "input": "shibiezaianwodezhegeyaoqiuzhengli",
+      "ms": 374.5,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 314.3,
+      "predicted_n": 24.0,
+      "prompt_ms": 58.2,
+      "sentences": [
+        "试别在按我的这个要求整理",
+        "试着按照我的这个要求整理",
+        "试着按我说的这个要求整理"
+      ]
+    },
+    {
+      "id": "e94",
+      "input": "zhengliyuyinshurushouhoushuchujinxing",
+      "ms": 862.1,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 802.7,
+      "predicted_n": 60.0,
+      "prompt_ms": 57.5,
+      "sentences": [
+        "正理与音书入手书出近行",
+        "正理和音书入手，书出就近行",
+        "正理与音书入手，书出即近行"
+      ]
+    },
+    {
+      "id": "e95",
+      "input": "zhihourangbendi",
+      "ms": 288.5,
+      "n_syl": 5,
+      "ok": true,
+      "predicted_ms": 181.0,
+      "predicted_n": 14.0,
+      "prompt_ms": 56.7,
+      "sentences": [
+        "之后让本地",
+        "之后让本地人",
+        "之后让当地处理"
+      ]
+    },
+    {
+      "id": "e96",
+      "input": "xiangmzengjiayuyinshururanhoushibie",
+      "ms": 415.9,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 355.6,
+      "predicted_n": 27.0,
+      "prompt_ms": 58.4,
+      "sentences": [
+        "想增加语音识别后是别",
+        "想增加语音识别，然后才是别的",
+        "想增加语音识别，之后再做其他处理"
+      ]
+    },
+    {
+      "id": "e97",
+      "input": "shishoudongshuruxiangmhaixuyaoxuyao",
+      "ms": 537.8,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 477.9,
+      "predicted_n": 36.0,
+      "prompt_ms": 58.0,
+      "sentences": [
+        "石头动书入像海",
+        "石头动书入像海，需需",
+        "石头动书入像海，需要"
+      ]
+    },
+    {
+      "id": "e98",
+      "input": "bianyubianyuhouxuxiugaihetianjiaxin",
+      "ms": 448.8,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 383.6,
+      "predicted_n": 29.0,
+      "prompt_ms": 63.2,
+      "sentences": [
+        "变与变后需修改和添加新",
+        "变与变后需要修改并增加新的",
+        "变化之后要修改并补充新增内容"
+      ]
+    },
+    {
+      "id": "e99",
+      "input": "zhenglixiaxiangmxiadewendang",
+      "ms": 346.9,
+      "n_syl": 9,
+      "ok": true,
+      "predicted_ms": 288.5,
+      "predicted_n": 22.0,
+      "prompt_ms": 56.6,
+      "sentences": [
+        "正礼下相下的文档",
+        "正礼下相下的文书",
+        "正礼下相下的文件"
+      ]
+    },
+    {
+      "id": "e100",
+      "input": "haimeifadiaochulingxishurufachongqi",
+      "ms": 698.9,
+      "n_syl": 12,
+      "ok": true,
+      "predicted_ms": 639.5,
+      "predicted_n": 48.0,
+      "prompt_ms": 57.3,
+      "sentences": [
+        "海没发掉出灵气书如发冲起"
+      ]
+    }
+  ],
+  "tag": "4b-q4",
+  "ts": "1793548071",
+  "url": "http://127.0.0.1:8081",
+  "voice": {
+    "max_ms": 473.4,
+    "n": 20,
+    "p50_ms": 243.5,
+    "p95_ms": 431.5,
+    "sanitize_ok": 20,
+    "sanitize_ok_pct": 100.0
+  },
+  "voice_cases": [
+    {
+      "cat": "口头语",
+      "id": "v01",
+      "ms": 249.7,
+      "ok": true,
+      "out": "我们明天下午去公园。",
+      "raw": "嗯那个我们明天下午嗯去公园吧"
+    },
+    {
+      "cat": "口头语",
+      "id": "v02",
+      "ms": 176.1,
+      "ok": true,
+      "out": "这个东西挺好用的。",
+      "raw": "就是说这个东西呃怎么说呢就是挺好用的"
+    },
+    {
+      "cat": "口头语",
+      "id": "v03",
+      "ms": 274.7,
+      "ok": true,
+      "out": "1. 请等一下，我重新说明一遍。",
+      "raw": "啊对了那个你等一下啊我重新说一遍"
+    },
+    {
+      "cat": "口头语",
+      "id": "v04",
+      "ms": 220.0,
+      "ok": true,
+      "out": "然后，这个方案大致如下：",
+      "raw": "然后呢就是说这个方案呢大概就是这样子的"
+    },
+    {
+      "cat": "自我纠正",
+      "id": "v05",
+      "ms": 173.9,
+      "ok": true,
+      "out": "明天去公园",
+      "raw": "不对不对我是说明天去公园不是今天"
+    },
+    {
+      "cat": "自我纠正",
+      "id": "v06",
+      "ms": 148.1,
+      "ok": true,
+      "out": "放到下面",
+      "raw": "我是说放到上面去哦不对是下面"
+    },
+    {
+      "cat": "自我纠正",
+      "id": "v07",
+      "ms": 256.2,
+      "ok": true,
+      "out": "说错了，是周五开会，不是周一。",
+      "raw": "说错了是周五开会不是周一"
+    },
+    {
+      "cat": "自我纠正",
+      "id": "v08",
+      "ms": 189.8,
+      "ok": true,
+      "out": "这个数字是三十五万。",
+      "raw": "这个数字是三十五哦不对是三十五万"
+    },
+    {
+      "cat": "列表",
+      "id": "v09",
+      "ms": 473.4,
+      "ok": true,
+      "out": "1. 第一步，打开设置。\n2. 第二步，点网络。\n3. 第三步，选代理。",
+      "raw": "第一步打开设置第二步点网络第三步选代理"
+    },
+    {
+      "cat": "列表",
+      "id": "v10",
+      "ms": 431.5,
+      "ok": true,
+      "out": "1. 准备鸡蛋\n2. 打散鸡蛋\n3. 下锅\n4. 翻炒",
+      "raw": "首先准备鸡蛋然后打散接着下锅最后翻炒"
+    },
+    {
+      "cat": "列表",
+      "id": "v11",
+      "ms": 391.8,
+      "ok": true,
+      "out": "1. 要买酱油\n2. 要买醋\n3. 要买盐",
+      "raw": "一要买酱油二要买醋三要买盐"
+    },
+    {
+      "cat": "列表",
+      "id": "v12",
+      "ms": 297.0,
+      "ok": true,
+      "out": "第一优先级是性能，第二是功耗，第三是成本。",
+      "raw": "第一优先级是性能第二是功耗第三是成本"
+    },
+    {
+      "cat": "中英混合",
+      "id": "v13",
+      "ms": 243.5,
+      "ok": true,
+      "out": "帮我打开 GitHub，提交一个 pull request。",
+      "raw": "帮我打开GitHub提交一个pull request"
+    },
+    {
+      "cat": "中英混合",
+      "id": "v14",
+      "ms": 247.3,
+      "ok": true,
+      "out": "这个项目用 Rust 写的，性能不错。",
+      "raw": "这个项目用Rust写的性能不错"
+    },
+    {
+      "cat": "中英混合",
+      "id": "v15",
+      "ms": 298.9,
+      "ok": true,
+      "out": "晚点 call 我一下，我们 sync 一下进度。",
+      "raw": "晚点call我一下我们sync一下进度"
+    },
+    {
+      "cat": "中英混合",
+      "id": "v16",
+      "ms": 231.9,
+      "ok": true,
+      "out": "把 logo 换成新的 PNG 文件",
+      "raw": "把logo换成新的PNG文件"
+    },
+    {
+      "cat": "同音错字",
+      "id": "v17",
+      "ms": 217.1,
+      "ok": true,
+      "out": "他们两个人在楼下等我们。",
+      "raw": "他门两个人在楼下等我们"
+    },
+    {
+      "cat": "同音错字",
+      "id": "v18",
+      "ms": 244.9,
+      "ok": true,
+      "out": "我们见一面吧，我明天过来。",
+      "raw": "我们在见一面吧我明天在过来"
+    },
+    {
+      "cat": "同音错字",
+      "id": "v19",
+      "ms": 235.3,
+      "ok": true,
+      "out": "工作人员马上到了，你稍等一下。",
+      "raw": "工做人员马上到了你稍等一下"
+    },
+    {
+      "cat": "同音错字",
+      "id": "v20",
+      "ms": 243.3,
+      "ok": true,
+      "out": "他跑得非常快，气得说不出话。",
+      "raw": "他跑的很快气的说不出话"
+    }
+  ],
+  "vram_base_mib": 12793,
+  "vram_delta_mib": 3134,
+  "vram_peak_mib": 15927
+}

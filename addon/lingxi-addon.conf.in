@@ -1,0 +1,11 @@
+[Addon]
+Name=Lingxi
+Name[zh_CN]=灵犀拼音
+Category=InputMethod
+Version=2026.11.2
+Library=@LINGXI_LIB@
+Type=SharedLibrary
+Configurable=True
+# 默认输入法: 启动时即加载，避免输入法组初始化时 lingxi 尚未注册、
+# 默认 IM 落回 keyboard-us（2026-11-01 重启回归）。
+OnDemand=False

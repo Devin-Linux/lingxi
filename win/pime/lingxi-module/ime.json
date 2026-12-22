@@ -1,0 +1,11 @@
+{
+    "name": "灵犀拼音",
+    "version": "0.4.0",
+    "guid": "{7498B91F-7703-4A63-A185-B865632C01E9}",
+    "locale": "zh-Hans-CN",
+    "fallbackLocale": "zh-Hans",
+    "icon": "icon.ico",
+    "win8_icon": "",
+    "moduleName": "ime_lingxi",
+    "serviceName": "LingxiTextService"
+}

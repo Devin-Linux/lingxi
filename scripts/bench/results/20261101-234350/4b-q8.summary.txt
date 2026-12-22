@@ -1,0 +1,1 @@
+[4b-q8] enhance N=100 有效率=99.0 垃圾=1 传输错=0 | p50=3394.6 p95=5720.9 max=8764.1ms | 首 token≈880.8ms 吞吐≈7.6tok/s | voice N=20 合格=100.0 p95=3854.0ms | VRAM peak=15891MiB Δ=3098MiB

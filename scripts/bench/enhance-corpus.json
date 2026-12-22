@@ -1,0 +1,823 @@
+{
+  "actual": 100,
+  "cases": [
+    {
+      "id": "e01",
+      "input": "woxiangmingtianqugongyuan",
+      "n_syl": 7,
+      "ref": "我想明天去公园",
+      "spaced": "wo xiang ming tian qu gong yuan",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e02",
+      "input": "woxiangmingtianqugongyua",
+      "n_syl": 8,
+      "ref": "我想明天去公寓啊",
+      "spaced": "wo xiang ming tian qu gong yu a",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e03",
+      "input": "woxiangmingtianqugongyu",
+      "n_syl": 7,
+      "ref": "我想明天去公寓",
+      "spaced": "wo xiang ming tian qu gong yu",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e04",
+      "input": "deyishixian",
+      "n_syl": 4,
+      "ref": "得意是鲜",
+      "spaced": "de yi shi xian",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e05",
+      "input": "dacaixiaoyong",
+      "n_syl": 4,
+      "ref": "大材小用",
+      "spaced": "da cai xiao yong",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e06",
+      "input": "youhuafangan",
+      "n_syl": 4,
+      "ref": "优化方案",
+      "spaced": "you hua fang an",
+      "src": "enhance-cache"
+    },
+    {
+      "id": "e07",
+      "input": "zhuyixiufu",
+      "n_syl": 4,
+      "ref": "逐一修复",
+      "spaced": "zhu yi xiu fu",
+      "src": "commits-single"
+    },
+    {
+      "id": "e08",
+      "input": "jianchayixia",
+      "n_syl": 4,
+      "ref": "检查一下",
+      "spaced": "jian cha yi xia",
+      "src": "commits-single"
+    },
+    {
+      "id": "e09",
+      "input": "keyizhijiefuzhi",
+      "n_syl": 6,
+      "ref": "可以直接复制",
+      "spaced": "ke yi zhi jie fu zhi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e10",
+      "input": "womendeguihuaganhuoxiehaoworangwo",
+      "n_syl": 12,
+      "ref": "我们的规划干活写好我让我",
+      "spaced": "wo men de gui hua gan huo xie hao wo rang wo",
+      "src": "commits-session"
+    },
+    {
+      "id": "e11",
+      "input": "xinrenwuruherangxinrenwu",
+      "n_syl": 9,
+      "ref": "新任务如何让新任务",
+      "spaced": "xin ren wu ru he rang xin ren wu",
+      "src": "commits-session"
+    },
+    {
+      "id": "e12",
+      "input": "qibushigenghao",
+      "n_syl": 5,
+      "ref": "岂不是更好",
+      "spaced": "qi bu shi geng hao",
+      "src": "commits-session"
+    },
+    {
+      "id": "e13",
+      "input": "quanbuyongzhege",
+      "n_syl": 5,
+      "ref": "全部用这个",
+      "spaced": "quan bu yong zhe ge",
+      "src": "commits-session"
+    },
+    {
+      "id": "e14",
+      "input": "yenefangdexiazheyangquanbushurufa",
+      "n_syl": 12,
+      "ref": "也能放得下这样全部输入法",
+      "spaced": "ye ne fang de xia zhe yang quan bu shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e15",
+      "input": "zhegeyuanbandewenjianwodexianka",
+      "n_syl": 11,
+      "ref": "这个原版的文件我的显卡",
+      "spaced": "zhe ge yuan ban de wen jian wo de xian ka",
+      "src": "commits-session"
+    },
+    {
+      "id": "e16",
+      "input": "haiburuzhijie",
+      "n_syl": 5,
+      "ref": "还不如直接",
+      "spaced": "hai bu ru zhi jie",
+      "src": "commits-session"
+    },
+    {
+      "id": "e17",
+      "input": "yongdeshizhege",
+      "n_syl": 5,
+      "ref": "用的是这个",
+      "spaced": "yong de shi zhe ge",
+      "src": "commits-session"
+    },
+    {
+      "id": "e18",
+      "input": "nizaizhaoxianebing",
+      "n_syl": 6,
+      "ref": "你在找下呢并",
+      "spaced": "ni zai zhao xian e bing",
+      "src": "commits-session"
+    },
+    {
+      "id": "e19",
+      "input": "nanishuodezhelianggexiaochicun",
+      "n_syl": 10,
+      "ref": "那你说的这两个小尺寸",
+      "spaced": "na ni shuo de zhe liang ge xiao chi cun",
+      "src": "commits-session"
+    },
+    {
+      "id": "e20",
+      "input": "youmeiyouheshide",
+      "n_syl": 6,
+      "ref": "有没有合适的",
+      "spaced": "you mei you he shi de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e21",
+      "input": "kankanzhegexiliede",
+      "n_syl": 7,
+      "ref": "看看这个系列的",
+      "spaced": "kan kan zhe ge xi lie de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e22",
+      "input": "zhegerenwuyonglai",
+      "n_syl": 6,
+      "ref": "这个任务用来",
+      "spaced": "zhe ge ren wu yong lai",
+      "src": "commits-session"
+    },
+    {
+      "id": "e23",
+      "input": "lingkaiyigerenwuzhuanmenyonglaizhixing",
+      "n_syl": 12,
+      "ref": "另开一个任务专门用来执行",
+      "spaced": "ling kai yi ge ren wu zhuan men yong lai zhi xing",
+      "src": "commits-session"
+    },
+    {
+      "id": "e24",
+      "input": "xiangmwenjianjiazhongzheyawokeyi",
+      "n_syl": 11,
+      "ref": "项目文件夹中这样我可以",
+      "spaced": "xiang m wen jian jia zhong zhe ya wo ke yi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e25",
+      "input": "youhuafanganzhijie",
+      "n_syl": 6,
+      "ref": "优化方案直接",
+      "spaced": "you hua fang an zhi jie",
+      "src": "commits-session"
+    },
+    {
+      "id": "e26",
+      "input": "ganjueyouxiedacaixiaoyongle",
+      "n_syl": 9,
+      "ref": "感觉有些大材小用了",
+      "spaced": "gan jue you xie da cai xiao yong le",
+      "src": "commits-session"
+    },
+    {
+      "id": "e27",
+      "input": "damoxingganzhegeshiqing",
+      "n_syl": 8,
+      "ref": "大模型干这个事情",
+      "spaced": "da mo xing gan zhe ge shi qing",
+      "src": "commits-session"
+    },
+    {
+      "id": "e28",
+      "input": "shihededamoxing",
+      "n_syl": 6,
+      "ref": "适合的大模型",
+      "spaced": "shi he de da mo xing",
+      "src": "commits-session"
+    },
+    {
+      "id": "e29",
+      "input": "yidainyidianshibangwozhaoyixia",
+      "n_syl": 11,
+      "ref": "以带你一点是帮我找一下",
+      "spaced": "yi dai n yi dian shi bang wo zhao yi xia",
+      "src": "commits-session"
+    },
+    {
+      "id": "e30",
+      "input": "dexiangfadeyishixianzuiguanjiande",
+      "n_syl": 11,
+      "ref": "的想法得以实现最关键的",
+      "spaced": "de xiang fa de yi shi xian zui guan jian de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e31",
+      "input": "fanganwozhujianwanshanbazhexieyouliang",
+      "n_syl": 12,
+      "ref": "方案我逐渐完善把这些优良",
+      "spaced": "fang an wo zhu jian wan shan ba zhe xie you liang",
+      "src": "commits-session"
+    },
+    {
+      "id": "e32",
+      "input": "angaijinfanxianbangwoxieyifenyouhua",
+      "n_syl": 12,
+      "ref": "按改进反向帮我写一份优化",
+      "spaced": "ang ai jin fan xian bang wo xie yi fen you hua",
+      "src": "commits-session"
+    },
+    {
+      "id": "e33",
+      "input": "dezuofashejibingmeiyoufahui",
+      "n_syl": 10,
+      "ref": "的做法设计并没有发挥",
+      "spaced": "de zuo fa she ji bing mei you fa hui",
+      "src": "commits-session"
+    },
+    {
+      "id": "e34",
+      "input": "shangyoumeiyouxiangguandelunwenhuozhe",
+      "n_syl": 11,
+      "ref": "上有没有相关的论文或者",
+      "spaced": "shang you mei you xiang guan de lun wen huo zhe",
+      "src": "commits-session"
+    },
+    {
+      "id": "e35",
+      "input": "yunyongdechayixia",
+      "n_syl": 6,
+      "ref": "运用的查一下",
+      "spaced": "yun yong de cha yi xia",
+      "src": "commits-session"
+    },
+    {
+      "id": "e36",
+      "input": "fuzhuzengqizaishurufazhongshi",
+      "n_syl": 10,
+      "ref": "辅助增强在输入法中是",
+      "spaced": "fu zhu zeng qi zai shu ru fa zhong shi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e37",
+      "input": "zidongqidong",
+      "n_syl": 4,
+      "ref": "自动启动",
+      "spaced": "zi dong qi dong",
+      "src": "commits-session"
+    },
+    {
+      "id": "e38",
+      "input": "lingxiyuyindamoxingshifoukaiji",
+      "n_syl": 11,
+      "ref": "灵犀语音大模型是否开机",
+      "spaced": "ling xi yu yin da mo xing shi fou kai ji",
+      "src": "commits-session"
+    },
+    {
+      "id": "e39",
+      "input": "yaotijiaogongzuozheyangfangbianxiaci",
+      "n_syl": 11,
+      "ref": "要提交工作这样方便下次",
+      "spaced": "yao ti jiao gong zuo zhe yang fang bian xia ci",
+      "src": "commits-session"
+    },
+    {
+      "id": "e40",
+      "input": "gaidongxiufuhouzhuyao",
+      "n_syl": 7,
+      "ref": "改动修复后主要",
+      "spaced": "gai dong xiu fu hou zhu yao",
+      "src": "commits-session"
+    },
+    {
+      "id": "e41",
+      "input": "fuchayixiaxiangm",
+      "n_syl": 6,
+      "ref": "复查一下项目",
+      "spaced": "fu cha yi xia xiang m",
+      "src": "commits-session"
+    },
+    {
+      "id": "e42",
+      "input": "nizhaowoewoyoushi",
+      "n_syl": 7,
+      "ref": "你找沃尔我有事",
+      "spaced": "ni zhao wo e wo you shi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e43",
+      "input": "meiyouxiufudehuahuazhuyixiufu",
+      "n_syl": 11,
+      "ref": "没有修复的花话逐一修复",
+      "spaced": "mei you xiu fu de hua hua zhu yi xiu fu",
+      "src": "commits-session"
+    },
+    {
+      "id": "e44",
+      "input": "qitawentineyoumeiyouxiufuruo",
+      "n_syl": 11,
+      "ref": "其他问题呢有没有修复若",
+      "spaced": "qi ta wen ti ne you mei you xiu fu ruo",
+      "src": "commits-session"
+    },
+    {
+      "id": "e45",
+      "input": "gexiaoshihaimeidaone",
+      "n_syl": 7,
+      "ref": "个小时还没到呢",
+      "spaced": "ge xiao shi hai mei dao ne",
+      "src": "commits-session"
+    },
+    {
+      "id": "e46",
+      "input": "wozaidadianhua",
+      "n_syl": 5,
+      "ref": "我在打电话",
+      "spaced": "wo zai da dian hua",
+      "src": "commits-session"
+    },
+    {
+      "id": "e47",
+      "input": "shurufayuyinshurufa",
+      "n_syl": 8,
+      "ref": "输入法语音输入法",
+      "spaced": "shu ru fa yu yin shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e48",
+      "input": "dejiaoducishurufazhuyaoweipinyin",
+      "n_syl": 12,
+      "ref": "的角度此输入法主要为拼音",
+      "spaced": "de jiao du ci shu ru fa zhu yao wei pin yin",
+      "src": "commits-session"
+    },
+    {
+      "id": "e49",
+      "input": "jianchayixiazhegexiangmcongshurufa",
+      "n_syl": 12,
+      "ref": "检查一下这个项目从输入法",
+      "spaced": "jian cha yi xia zhe ge xiang m cong shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e50",
+      "input": "mazaigeiwodadianhua",
+      "n_syl": 7,
+      "ref": "妈在给我打电话",
+      "spaced": "ma zai gei wo da dian hua",
+      "src": "commits-session"
+    },
+    {
+      "id": "e51",
+      "input": "nizhaogeimadadianhuale",
+      "n_syl": 8,
+      "ref": "你找给妈打电话了",
+      "spaced": "ni zhao gei ma da dian hua le",
+      "src": "commits-session"
+    },
+    {
+      "id": "e52",
+      "input": "zaifangzhizaiqiudexiafang",
+      "n_syl": 8,
+      "ref": "在放置在球的下方",
+      "spaced": "zai fang zhi zai qiu de xia fang",
+      "src": "commits-session"
+    },
+    {
+      "id": "e53",
+      "input": "liangbianjianjianyanshenyuyin",
+      "n_syl": 8,
+      "ref": "两边渐渐延伸语音",
+      "spaced": "liang bian jian jian yan shen yu yin",
+      "src": "commits-session"
+    },
+    {
+      "id": "e54",
+      "input": "bowentiaoyueshuipingfangmzaiqiude",
+      "n_syl": 11,
+      "ref": "波纹跳跃水平方面在球的",
+      "spaced": "bo wen tiao yue shui ping fang m zai qiu de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e55",
+      "input": "yugeyigeyuanxingdeqiushangmianyou",
+      "n_syl": 11,
+      "ref": "与个一个圆形的球上面有",
+      "spaced": "yu ge yi ge yuan xing de qiu shang mian you",
+      "src": "commits-session"
+    },
+    {
+      "id": "e56",
+      "input": "shixianshidehuamianwoxiwangshi",
+      "n_syl": 10,
+      "ref": "时显示的画面我希望是",
+      "spaced": "shi xian shi de hua mian wo xi wang shi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e57",
+      "input": "zhegebujuyoukejiganyuyinshuru",
+      "n_syl": 12,
+      "ref": "这个不具有科技感语音输入",
+      "spaced": "zhe ge bu ju you ke ji gan yu yin shu ru",
+      "src": "commits-session"
+    },
+    {
+      "id": "e58",
+      "input": "meifadiaoyonglingxishurufa",
+      "n_syl": 9,
+      "ref": "没法调用灵犀输入法",
+      "spaced": "mei fa diao yong ling xi shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e59",
+      "input": "wogangzhuxiaole",
+      "n_syl": 5,
+      "ref": "我刚注销了",
+      "spaced": "wo gang zhu xiao le",
+      "src": "commits-session"
+    },
+    {
+      "id": "e60",
+      "input": "youmeiyoubiyao",
+      "n_syl": 5,
+      "ref": "有没有必要",
+      "spaced": "you mei you bi yao",
+      "src": "commits-session"
+    },
+    {
+      "id": "e61",
+      "input": "xitongtishishuoyaoanzhuangni",
+      "n_syl": 9,
+      "ref": "系统提示说要安装你",
+      "spaced": "xi tong ti shi shuo yao an zhuang ni",
+      "src": "commits-session"
+    },
+    {
+      "id": "e62",
+      "input": "shurufajianchayixiawenti",
+      "n_syl": 9,
+      "ref": "输入法检查一下问题",
+      "spaced": "shu ru fa jian cha yi xia wen ti",
+      "src": "commits-session"
+    },
+    {
+      "id": "e63",
+      "input": "deshihaishi",
+      "n_syl": 4,
+      "ref": "的是还是",
+      "spaced": "de shi hai shi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e64",
+      "input": "shurufameifa",
+      "n_syl": 5,
+      "ref": "输入法没法",
+      "spaced": "shu ru fa mei fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e65",
+      "input": "bianchenglepinyin",
+      "n_syl": 5,
+      "ref": "变成了拼音",
+      "spaced": "bian cheng le pin yin",
+      "src": "commits-session"
+    },
+    {
+      "id": "e66",
+      "input": "xitongchongqizhihoumorenshurufa",
+      "n_syl": 11,
+      "ref": "系统重启之后默认输入法",
+      "spaced": "xi tong chong qi zhi hou mo ren shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e67",
+      "input": "shurufaxian",
+      "n_syl": 4,
+      "ref": "输入法先",
+      "spaced": "shu ru fa xian",
+      "src": "commits-session"
+    },
+    {
+      "id": "e68",
+      "input": "balingxishurufashezhiweimoren",
+      "n_syl": 11,
+      "ref": "把灵犀输入法设置为默认",
+      "spaced": "ba ling xi shu ru fa she zhi wei mo ren",
+      "src": "commits-session"
+    },
+    {
+      "id": "e69",
+      "input": "shejidehaikeyidanshidanshiwozhe",
+      "n_syl": 12,
+      "ref": "设计的还可以但是但是我这",
+      "spaced": "she ji de hai ke yi dan shi dan shi wo zhe",
+      "src": "commits-session"
+    },
+    {
+      "id": "e70",
+      "input": "gongnengfangmkeyi",
+      "n_syl": 6,
+      "ref": "功能方面可以",
+      "spaced": "gong neng fang m ke yi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e71",
+      "input": "shurufashishenmeshurufa",
+      "n_syl": 9,
+      "ref": "输入法是什么输入法",
+      "spaced": "shu ru fa shi shen me shu ru fa",
+      "src": "commits-session"
+    },
+    {
+      "id": "e72",
+      "input": "shichangshangshoufeidepingjiahaodeyuyin",
+      "n_syl": 12,
+      "ref": "市场上收费的评价好的语音",
+      "spaced": "shi chang shang shou fei de ping jia hao de yu yin",
+      "src": "commits-session"
+    },
+    {
+      "id": "e73",
+      "input": "wenzianci",
+      "n_syl": 4,
+      "ref": "文字按此",
+      "spaced": "wen zi an ci",
+      "src": "commits-session"
+    },
+    {
+      "id": "e74",
+      "input": "woshuohuadewenzi",
+      "n_syl": 6,
+      "ref": "我说话的文字",
+      "spaced": "wo shuo hua de wen zi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e75",
+      "input": "tiaoyueranhoutongbuzaixiafangxianshichu",
+      "n_syl": 12,
+      "ref": "跳跃然后同步在下方显示出",
+      "spaced": "tiao yue ran hou tong bu zai xia fang xian shi chu",
+      "src": "commits-session"
+    },
+    {
+      "id": "e76",
+      "input": "wozhebianshuohuazhebianhuiyoulingdongde",
+      "n_syl": 12,
+      "ref": "我这边说话这边会有灵动的",
+      "spaced": "wo zhe bian shuo hua zhe bian hui you ling dong de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e77",
+      "input": "houchengxianchunazhongkuxuandekejigan",
+      "n_syl": 12,
+      "ref": "后呈现出那种酷炫的科技感",
+      "spaced": "hou cheng xian chun a zhong ku xuan de ke ji gan",
+      "src": "commits-session"
+    },
+    {
+      "id": "e78",
+      "input": "woxianganxia",
+      "n_syl": 4,
+      "ref": "我先按下",
+      "spaced": "wo xiang an xia",
+      "src": "commits-session"
+    },
+    {
+      "id": "e79",
+      "input": "butaiheshiyoumeiyouqitafangan",
+      "n_syl": 11,
+      "ref": "不太合适有没有其他方案",
+      "spaced": "bu tai he shi you mei you qi ta fang an",
+      "src": "commits-session"
+    },
+    {
+      "id": "e80",
+      "input": "shiyongshiyongmaikefen",
+      "n_syl": 7,
+      "ref": "使用使用麦克风",
+      "spaced": "shi yong shi yong mai ke fen",
+      "src": "commits-session"
+    },
+    {
+      "id": "e81",
+      "input": "xiangmqinggeiqibianxietishici",
+      "n_syl": 10,
+      "ref": "项目请给其编写提示词",
+      "spaced": "xiang m qing gei qi bian xie ti shi ci",
+      "src": "commits-session"
+    },
+    {
+      "id": "e82",
+      "input": "zhenglixiawo",
+      "n_syl": 4,
+      "ref": "整理下我",
+      "spaced": "zheng li xia wo",
+      "src": "commits-session"
+    },
+    {
+      "id": "e83",
+      "input": "woruheshiyongyuyinshuru",
+      "n_syl": 9,
+      "ref": "我如何使用语音输入",
+      "spaced": "wo ru he shi yong yu yin shu ru",
+      "src": "commits-session"
+    },
+    {
+      "id": "e84",
+      "input": "shurufashipeide",
+      "n_syl": 6,
+      "ref": "输入法适配的",
+      "spaced": "shu ru fa shi pei de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e85",
+      "input": "kuaijiekuaizhuanmenyonglaiqidongwei",
+      "n_syl": 10,
+      "ref": "快捷快专门用来启动为",
+      "spaced": "kuai jie kuai zhuan men yong lai qi dong wei",
+      "src": "commits-session"
+    },
+    {
+      "id": "e86",
+      "input": "lenizaizhuomxinjianxinjianyige",
+      "n_syl": 11,
+      "ref": "了你在桌面新疆新建一个",
+      "spaced": "le ni zai zhuo m xin jian xin jian yi ge",
+      "src": "commits-session"
+    },
+    {
+      "id": "e87",
+      "input": "gounixianshishiwo",
+      "n_syl": 6,
+      "ref": "够你先试试我",
+      "spaced": "gou ni xian shi shi wo",
+      "src": "commits-session"
+    },
+    {
+      "id": "e88",
+      "input": "diaoyongshiyong",
+      "n_syl": 4,
+      "ref": "调用使用",
+      "spaced": "diao yong shi yong",
+      "src": "commits-session"
+    },
+    {
+      "id": "e89",
+      "input": "duoshaoxiancunwohuangexiaoxiede",
+      "n_syl": 10,
+      "ref": "多少显存我换个小些的",
+      "spaced": "duo shao xian cun wo huang e xiao xie de",
+      "src": "commits-session"
+    },
+    {
+      "id": "e90",
+      "input": "nixuyaoshiyong",
+      "n_syl": 5,
+      "ref": "你需要使用",
+      "spaced": "ni xu yao shi yong",
+      "src": "commits-session"
+    },
+    {
+      "id": "e91",
+      "input": "bendidamoxingyiyi",
+      "n_syl": 7,
+      "ref": "本地大模型亦已",
+      "spaced": "ben di da mo xing yi yi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e92",
+      "input": "jihuakaishi",
+      "n_syl": 4,
+      "ref": "计划开始",
+      "spaced": "ji hua kai shi",
+      "src": "commits-session"
+    },
+    {
+      "id": "e93",
+      "input": "shibiezaianwodezhegeyaoqiuzhengli",
+      "n_syl": 12,
+      "ref": "识别再按我的这个要求整理",
+      "spaced": "shi bie zai an wo de zhe ge yao qiu zheng li",
+      "src": "commits-session"
+    },
+    {
+      "id": "e94",
+      "input": "zhengliyuyinshurushouhoushuchujinxing",
+      "n_syl": 12,
+      "ref": "整理语音输入手后输出进行",
+      "spaced": "zheng li yu yin shu ru shou hou shu chu jin xing",
+      "src": "commits-session"
+    },
+    {
+      "id": "e95",
+      "input": "zhihourangbendi",
+      "n_syl": 5,
+      "ref": "之后让本地",
+      "spaced": "zhi hou rang ben di",
+      "src": "commits-session"
+    },
+    {
+      "id": "e96",
+      "input": "xiangmzengjiayuyinshururanhoushibie",
+      "n_syl": 12,
+      "ref": "项目增加语音输入然后识别",
+      "spaced": "xiang m zeng jia yu yin shu ru ran hou shi bie",
+      "src": "commits-session"
+    },
+    {
+      "id": "e97",
+      "input": "shishoudongshuruxiangmhaixuyaoxuyao",
+      "n_syl": 12,
+      "ref": "是手动输入项目还需要需要",
+      "spaced": "shi shou dong shu ru xiang m hai xu yao xu yao",
+      "src": "commits-session"
+    },
+    {
+      "id": "e98",
+      "input": "bianyubianyuhouxuxiugaihetianjiaxin",
+      "n_syl": 12,
+      "ref": "边缘便于后续修改和添加新",
+      "spaced": "bian yu bian yu hou xu xiu gai he tian jia xin",
+      "src": "commits-session"
+    },
+    {
+      "id": "e99",
+      "input": "zhenglixiaxiangmxiadewendang",
+      "n_syl": 9,
+      "ref": "整理下项目下的文档",
+      "spaced": "zheng li xia xiang m xia de wen dang",
+      "src": "commits-session"
+    },
+    {
+      "id": "e100",
+      "input": "haimeifadiaochulingxishurufachongqi",
+      "n_syl": 12,
+      "ref": "还没法调出灵犀输入法重启",
+      "spaced": "hai mei fa diao chu ling xi shu ru fa chong qi",
+      "src": "commits-session"
+    }
+  ],
+  "commits": "/home/dw/.local/state/lingxi/commits.log",
+  "generated": "1793547785",
+  "sources": [
+    {
+      "n": 6,
+      "src": "enhance-cache"
+    },
+    {
+      "n": 2,
+      "src": "commits-single(≥4音节,新→旧)"
+    },
+    {
+      "n": 92,
+      "src": "commits-session(≤20s 连打拼接)"
+    }
+  ],
+  "target": 100,
+  "v": 1
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Icon=lingxi 图标资产（P2 遗留项：fcitx5 切换器/配置工具经 hicolor 主题
+     查找此名，此前无资产显示缺省图）。无文字造型保证任意渲染器一致。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <!-- 主灵光（凹边四角星） -->
+  <path d="M64 22 C66.5 47 81 61.5 106 64 C81 66.5 66.5 81 64 106 C61.5 81 47 66.5 22 64 C47 61.5 61.5 47 64 22 Z" fill="#FFFFFF"/>
+  <!-- 副灵光（右上小星） -->
+  <path d="M97 19 C98.3 27.5 102.5 31.7 111 33 C102.5 34.3 98.3 38.5 97 47 C95.7 38.5 91.5 34.3 83 33 C91.5 31.7 95.7 27.5 97 19 Z" fill="#FFFFFF" opacity="0.85"/>
+</svg>

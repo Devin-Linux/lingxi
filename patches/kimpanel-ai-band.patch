@@ -1,0 +1,114 @@
+--- panel.js
++++ panel.js
+@@ -1,4 +1,6 @@
+ import Clutter from 'gi://Clutter';
++import Gio from 'gi://Gio';
++import GLib from 'gi://GLib';
+ import St from 'gi://St';
+ import GObject from 'gi://GObject';
+ import Mtk from 'gi://Mtk';
+@@ -103,13 +105,56 @@
+         this.kimpanel.selectCandidate(widget.candidate_index);
+     }
+ 
++    // ==== P3-C2: 行带样式可配置 ====
++    // $XDG_CONFIG_HOME/lingxi/band.json，字段全可选:
++    //   background  底色（CSS color，如 "#20242c" 或 "rgba(...)"）
++    //   fontSize    字号（CSS font-size 值，如 "1.1em"）
++    //   badge       ✨ 徽标开关（默认 true）
++    // 缺省 = 现样式（stylesheet.css 的 .kimpanel-ai-band）；文件缺失/损坏 → 默认。
++    // mtime 缓存: 每次渲染只 stat（µs 级），变更才重读重析；失败按默认处理不报错。
++    _bandConfig() {
++        if (this._bandCfg === undefined)
++            this._bandCfg = { mtime: null, itemStyle: '', badge: true };
++        try {
++            const path = GLib.build_filenamev(
++                [GLib.get_user_config_dir(), 'lingxi', 'band.json']);
++            const file = Gio.File.new_for_path(path);
++            const info = file.query_info(
++                'time::modified', Gio.FileQueryInfoFlags.NONE, null);
++            const mtime = info.get_attribute_uint64('time::modified');
++            if (this._bandCfg.mtime === mtime)
++                return this._bandCfg;
++            const [ok, bytes] = file.load_contents(null);
++            if (!ok)
++                throw new Error('load failed');
++            let cfg = JSON.parse(bytes instanceof Uint8Array
++                ? new TextDecoder().decode(bytes) : bytes.toString());
++            let style = '';
++            if (typeof cfg.background === 'string' && cfg.background.length > 0)
++                style += 'background-color: ' + cfg.background + '; ';
++            if (typeof cfg.fontSize === 'string' && cfg.fontSize.length > 0)
++                style += 'font-size: ' + cfg.fontSize + ';';
++            this._bandCfg = {
++                mtime: mtime,
++                itemStyle: style,
++                badge: cfg.badge !== false,
++            };
++        } catch (e) {
++            // 文件缺失（常态）或损坏 → 默认样式；mtime 保留 null，每次只付 stat 失败的钱
++            this._bandCfg.itemStyle = '';
++            this._bandCfg.badge = true;
++        }
++        return this._bandCfg;
++    }
++
+     // ==== 灵犀 AI 整句行带（kimpanel-ai-band）====
+     // 词库候选照旧渲染在 lookupTableLayout；文本尾缀 " 整句" 的候选
+     // （灵犀约定: comment 由 fcitx5 拼进 text，如 "今天天气很好 整句①"）
+     // 移入下方 aiTableLayout 独立行带。candidate_index 保持全局序号，
+     // 点击选择走既有 SelectCandidate 协议，完全兼容。
+     _isAiText(text) {
+-        return / 整句[①②]?$/.test(text);
++        // 宽松匹配: 只要含 " 整句" 注记即视为 AI 项（对①②③编号、格式漂移免疫）
++        return text.indexOf(' 整句') >= 0;
+     }
+ 
+     _createItem() {
+@@ -189,13 +234,19 @@
+             mainItems[k].candidate_index = i;
+             mainItems[k].text = label[i] + table[i];
+         }
++        const bandCfg = this._bandConfig();
+         let aiItems = this.aiTableLayout.get_children();
+         for (let k = 0; k < aiIdx.length; k++) {
+             let i = aiIdx[k];
+             aiItems[k].ignore_focus = label[i].length == 0;
+             aiItems[k].candidate_index = i;
+-            // 徽标 ✨ + 句子 + 注记 + 键位提示（label 形如 "Alt+1. "）
+-            aiItems[k].text = '✨ ' + table[i] + '  (' + label[i].trim() + ')';
++            // 徽标（可关）+ 句子 + 注记 + 键位提示（label 形如 "A-1. "，取数字规范化为 Alt+n）
++            let m = label[i].match(/\d+/);
++            let keyHint = m ? ('Alt+' + m[0]) : label[i].trim();
++            aiItems[k].text = (bandCfg.badge ? '✨ ' : '') + table[i] + '  (' + keyHint + ')';
++            // C2: 底色/字号覆盖（内联样式优先于 stylesheet；空串=回默认）
++            aiItems[k].set_style(this.text_style +
++                (bandCfg.itemStyle ? '; ' + bandCfg.itemStyle : ''));
+         }
+     }
+     setLookupTableCursor(cursor) {
+--- stylesheet.css
++++ stylesheet.css
+@@ -40,3 +40,22 @@
+ .icon-disable {
+   color:rgba(150,150,150,0.5);
+ }
++
++/* ==== 灵犀 AI 整句行带（kimpanel-ai-band）====
++   词库候选行下方的独立行带，与词库行视觉区分。 */
++.kimpanel-ai-band {
++  spacing: 3px;
++  padding-top: 4px;
++  border-top-width: 1px;
++  border-top-color: rgba(120, 130, 255, 0.45);
++}
++
++.kimpanel-ai-band .kimpanel-candidate-item {
++  background-color: rgba(120, 130, 255, 0.28);
++  border-radius: 8px;
++  padding: 0.3em 0.6em;
++}
++
++.kimpanel-ai-band .kimpanel-candidate-item:hover {
++  background-color: rgba(120, 130, 255, 0.45);
++}
