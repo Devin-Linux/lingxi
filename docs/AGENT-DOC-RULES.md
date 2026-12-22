@@ -65,9 +65,10 @@ bin 4 + ipc 1；12-23 +1=poll 面板在线标志〔订阅者推导 + LINGXI_VOIC
 + voice_confirm/poll-target 协议解析
 〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
 复跑即绿=已知噪声）/
-win-gnu 205（2026-12-21 语音修复轮实跑：core 80 + M1 1 + server lib 119 +
-bin 4 + ipc 1；server 共享源码 A28/A29 新增 Confirming/voice_confirm/静音停
-conf 档位/poll panel 标志，win 下次同步轮吸收；前端 test_logic 303）/
+win-gnu 208（2026-12-22 win 吸收轮实跑：core 80 + M1 1 + server lib 122
+〔基线 119 → +3=A28/A29 win 可见新增：Confirming/voice_confirm/静音停
+conf 档位/poll panel 标志〕+ bin 4 + ipc 1；win/tsf/lxjson 旧版移植对新
+协议字段按「未知键跳过」兼容，无需随动；前端 test_logic 303）/
 ctest 2/2（+lxjson editor/panel 字段解析与 poll target 请求体）/
 E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL 注入/
 录音态 preedit 零提示/收场归 idle〕；基线段注入 panel=0=无扩展环境——

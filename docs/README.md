@@ -121,10 +121,10 @@
   +1=Ready 限期；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
-  win-gnu 205（core 80 + M1 1 + server lib 119 + bin 4 + ipc 1，2026-12-21
-  语音修复轮实跑；server 共享源码 A28/A29 新增 Confirming/voice_confirm/
-  panel 标志，win
-  下次同步轮吸收）；`ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
+  win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-22
+  win 吸收轮实跑；server lib +3=A28/A29 win 可见新增〔Confirming/
+  voice_confirm/静音停 conf 档位/poll panel 标志〕，lxjson 旧版移植按
+  「未知键跳过」兼容）；`ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
   E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL
   注入/poll 带 panel=true/录音态 preedit 零提示〕；基线段注入 panel=0=
   无扩展环境兜底口径——真机 GNOME 扩展是常驻订阅者；编辑窗/静音等段
