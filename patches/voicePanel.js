@@ -34,12 +34,13 @@
 //
 // 布局：胶囊是水平 St.BoxLayout，话筒圆钮（录音态）、录音行（正在听…/
 // 波形/计时/提示）与文字卡（识别中…小字+转写折行）是互斥可见的直接子
-// actor，宽度按面板自然宽（get_preferred_width）计算——BoxLayout 自然宽
-// 本就含行内 label 文字宽与 CSS 间距（A29 修复轮撤除「布局常量拼装估
-// 宽」：估宽恒大于实际内容，右侧留 ~100px 空白，主人 12-23 对比图拍板
-// 「后面空了很多、不协调」）。文字卡按目标文本估宽（clamp 200–400，
-// win 同款）给 Label 定宽后按折行实测高，错误卡单行取自然宽收紧；
-// 超长转写只保留最近的尾部（上屏的是全文）。
+// actor。宽度走布局常量拼装（_recW）：本环境面板级 get_preferred_width
+// 不可靠——返回未套本扩展 CSS 的默认主题节点宽（间距/内边距/行内文字
+// 宽全缺），撤估宽改自然宽后胶囊塌到 240 兜底、行内 label 压扁成点
+// （主人 12-22 截图「宽度又太小」打回）；首版估宽偏大留 ~100px 空白
+// （「后面空了很多」）是同一机制的另一面，终案=常量与 CSS 同源对齐。
+// 文字卡宽按目标文本估（clamp 200–410，win 同款 400 级）、高按行数计算，
+// 错误卡单行按字符估宽；超长转写只保留最近的尾部（上屏的是全文）。
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -53,7 +54,7 @@ const BAR_MIN_H = 4;       // 波形条最小高度 px
 const BAR_MAX_H = 18;      // 波形条满幅高度 px（胶囊内）
 const H_CAPSULE = 46;      // 录音胶囊高 px（win 同款 46 逻辑px）
 const CARD_MIN_W = 200;    // 文字卡最小宽 px（win 同款）
-const CARD_MAX_W = 400;    // 文字卡最大宽 px（折行 ≤3 行，超出 _fitTarget 截尾）
+const CARD_MAX_W = 410;    // 文字卡最大宽 px（win 同款 400 级；取 410 使 77 字满载恰折 3 行）
 const CHAR_W = 19;         // 中文单字估宽 px（11pt），用于文字卡估宽
 const MAX_CHARS = 78;      // 文字卡转写上限（win 同款 ~78 字 ≈3 行；超出保尾部）
 const LEVEL_FLOOR = 40.0;  // rms 下限：低于此视为环境噪声，不抬升滚动峰值
@@ -255,7 +256,6 @@ export class LingxiVoicePanel {
         this._timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
             const s = Math.floor((GLib.get_monotonic_time() - this._t0) / 1e6);
             this._timer.text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-            this._relayout();  // 首帧样式未就绪时的测宽自纠（几何没变则空操作）
             return GLib.SOURCE_CONTINUE;
         });
         // 话筒圆钮呼吸（win 呼吸圈同义的“就绪”信号，音量驱动的是波形条）。
@@ -400,27 +400,46 @@ export class LingxiVoicePanel {
         }
     }
 
+    /** 录音行目标宽（布局常量拼装，与 _build/CSS 一一对应，行内加减内容
+     *  这里同步）：话筒 34 +「正在听…」62（11.5pt 加粗 4 全宽）+ 波形 109
+     *  （16*4+15*3）+ 计时 32 + 提示 51 + 间距 40（面板 10 + 行 10*3）+
+     *  内边距 32 = 360，+12 余量防字体实测偏宽把行内 label 压扁（压扁比
+     *  略宽难看得多）。为何不用 get_preferred_width 自然宽：本环境面板级
+     *  测宽返回未套扩展 CSS 的默认主题节点宽（间距/内边距/行内文字宽全
+     *  缺）——首版估宽偏大留 ~100px 空白（主人 12-23 对比图打回），撤估
+     *  宽改自然宽又塌到 240、label 压扁成点（12-22 截图打回），两向实测
+     *  均不可靠，唯常量与 CSS 同源可控。 */
+    _recW() {
+        let w = 34 + 62 + 109 + 32 + 51 + 40 + 32;
+        w += this._badge.visible ? 51 : 0;  // ✎改写 徽标（语音编辑，含行距）
+        return w + 12;
+    }
+
+    /** 单行文本估宽 px（11pt：CJK/全宽字符 14.7，其余半宽 7.35）。 */
+    _textW(s) {
+        let w = 0;
+        for (const ch of Array.from(s ? s : ''))
+            w += ch.codePointAt(0) >= 0x2000 ? 14.7 : 7.35;
+        return w;
+    }
+
     /** 按状态计算目标几何并应用；底边中点保持贴底居中。 */
     _relayout() {
         if (this._destroyed || !this._panel.visible)
             return;
         let w, h;
         if (this._state === 'recording') {
-            // 自然宽直接用：St.BoxLayout 的 preferred_width 含行内 label
-            // 文字宽与 CSS 间距/内边距（A29 修复轮撤除估宽 Math.max——估宽
-            // ~405 恒大于实际 ~350，右侧留大段空白，主人 12-23 对比图拍板
-            // 「后面空了很多、不协调」）。
-            [, w] = this._panel.get_preferred_width(-1);
-            w = Math.max(w, 240);  // 病态兜底（样式未就绪防塌缩）
+            w = this._recW();
             h = H_CAPSULE;
         } else {
-            // 文字卡（win 12-21 纯文字卡）：整理态宽按转写估 clamp 200–400、
-            // 高随折行数自适应（12-05 恒高单行拍板 2026-12-23 撤除）；错误
-            // 卡单行不折行，撤定宽取自然宽收紧（不留尾随空白）。
+            // 文字卡（win 12-21 纯文字卡）：整理态宽按转写估 clamp 200–410
+            // （win 同款 400 级；410 使 77 字满载恰折 3 行）、高按行数计算
+            // （12-05 恒高单行拍板 2026-12-23 撤除；测高与测宽同病不可用，
+            // 全宽字 14.7px×行高 21，估高只高不矮——矮会裁字）；错误卡单
+            // 行按字符估宽收紧。
             if (this._state === 'error') {
                 this._text.set_width(-1);
-                [, w] = this._panel.get_preferred_width(-1);
-                w = Math.max(w, 120);
+                w = Math.max(this._textW(this._target) + 28 + 12, 120);
                 h = 42;
             } else {
                 const chars = Array.from(this._target).length;
@@ -428,8 +447,8 @@ export class LingxiVoicePanel {
                     CARD_MIN_W - 28, Math.min(CARD_MAX_W - 28, chars * CHAR_W + 8));
                 this._text.set_width(textW);
                 w = textW + 28;  // 卡片左右 padding 14*2（CSS .lingxi-capsule-card）
-                const [, natH] = this._panel.get_preferred_height(w);
-                h = Math.max(H_CAPSULE, natH);  // 折行 ≤3 行自适应
+                const lines = Math.max(1, Math.ceil(chars * 14.7 / textW));
+                h = Math.max(H_CAPSULE, 38 + lines * 21);  // 上下 20+小字 18+行高 21
             }
         }
         if (w === this._geo.w && h === this._geo.h)
@@ -445,9 +464,7 @@ export class LingxiVoicePanel {
 
     /** 首次显示：直接摆到录音态目标位置（不动画），随后淡入。 */
     _placeFirst() {
-        let w;
-        [, w] = this._panel.get_preferred_width(-1);  // 同 _relayout（自然宽收紧）
-        w = Math.max(w, 240);
+        const w = this._recW();  // 同 _relayout（布局常量拼装）
         const h = H_CAPSULE;
         this._geo = {w, h};
         this._panel.set_size(w, h);
