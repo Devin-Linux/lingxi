@@ -967,15 +967,39 @@ impl Shared {
     /// 拉起编辑窗助手（worker 的 Confirming 转入路径；会话代 gen 已随
     /// Confirming 落定）。文本经 stdin 管道传入（不落盘、不进 argv）。
     /// 成功 = Confirming 态在屏，广播 confirming 事件 + 助手退出看门狗。
+    /// 助手 stderr 落 `~/.local/state/lingxi/voice-editor.log`（追加，
+    /// >1MiB 启动时截断）——助手崩溃/取焦失败的第一取证点（首版 GTK
+    /// gi 版本冲突秒退就是这里排出来的）。
     fn launch_editor(self: &Arc<Self>, text: &str, gen: u64) -> Result<(), String> {
         let prog = Self::editor_command()
             .ok_or_else(|| "未找到语音编辑窗助手（lingxi-voice-editor）".to_string())?;
-        let mut child = Command::new(&prog)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("启动 {:?}: {e}", prog))?;
+        let log_path = crate::paths::state_dir()
+            .join("lingxi")
+            .join("voice-editor.log");
+        if let Some(dir) = log_path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(meta) = std::fs::metadata(&log_path) {
+            if meta.len() > 1024 * 1024 {
+                let _ = std::fs::remove_file(&log_path); // 追加前截断防涨
+            }
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .ok();
+        let mut cmd = Command::new(&prog);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null());
+        match log {
+            Some(f) => {
+                cmd.stderr(Stdio::from(f));
+            }
+            None => {
+                cmd.stderr(Stdio::null());
+            }
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("启动 {:?}: {e}", prog))?;
         // stdin 写放独立线程：文本可能超管道缓冲，不能占调用线程；写完
         // drop = EOF，助手读到全文再开窗。
         if let Some(mut sin) = child.stdin.take() {

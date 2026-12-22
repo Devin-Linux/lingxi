@@ -333,3 +333,4 @@ LINGXI_VOICE_RECORD_DEVICE=lingxi_voice_test.monitor ~/.local/bin/lingxi-server 
 | 面板一直不消失 | 订阅流卡住 | 重启 fcitx5/lingxi-server 即恢复；面板自身有 30s 心跳兜底 |
 | 点胶囊没反应 | 只在录音中（=停止并整理）与完成/失败提示期（=收起）响应点击 | 属预期；整理等待期想取消用 `Esc` 或热键 |
 | 想关掉面板 | — | `--uninstall` 扩展补丁，或忽略（无语音时面板不出现） |
+| 编辑窗不弹/报「编辑窗已关闭，未上屏」 | 助手崩溃/取焦失败 | 查 `~/.local/state/lingxi/voice-editor.log`（server 落的助手 stderr，含 `editor: shown` 面包屑；>1MiB 启动时自动截断）；A28 首版=gi 版本钉序 bug（Gdk 裸 import 撞 gir1.2-gtk-4.0）已修 |

@@ -27,7 +27,11 @@ import sys
 import threading
 
 import gi
+# 版本钉序必须在任何 gi.repository import 之前：裸 import Gdk 会被解析成
+# 系统里的 Gdk-4.0（gir1.2-gtk-4.0 在场时），Gtk 3.0 再依赖 Gdk-3.0 即冲突
+# 退场（首版实机踩坑：助手秒退→看门狗报「编辑窗已关闭」）。
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 from gi.repository import GLib, Gdk, Gtk  # noqa: E402
 
 SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid()),
@@ -115,11 +119,14 @@ class VoiceEditor:
 
     # ---- UI ----
     def on_first_show(self, *_):
-        # 后台进程拉起的窗尽力抢焦（Wayland 受合成器管控；受阻时需点一下）
+        # 后台进程拉起的窗尽力抢焦（Wayland 受合成器管控；受阻时需点一下）。
+        # 文本已在构造时 set_text（光标缺省在起点）。
         self.win.present_with_time(GLib.get_monotonic_time() // 1000 - 1)
-        self.buf.set_text(self.text)
-        tb = self.buf.get_iter_at_start()
-        self.buf.place_cursor(tb)
+        try:
+            sys.stderr.write("editor: shown\n")  # 落 voice-editor.log 的面包屑
+            sys.stderr.flush()
+        except OSError:
+            pass
 
     def on_key(self, _win, ev):
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
@@ -151,6 +158,11 @@ class VoiceEditor:
         self.done = True
         self.win.hide()
         server_op({"op": "voice_cancel"})
+        try:
+            sys.stderr.write("editor: cancel sent\n")
+            sys.stderr.flush()
+        except OSError:
+            pass
         Gtk.main_quit()
         return False  # delete-event 允许销毁
 
