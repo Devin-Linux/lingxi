@@ -870,9 +870,7 @@ $xamlStr = @'
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,16,0,0"
-                           Text="本地模型（选择即存：服务运行中自动重启生效，未运行仅保存——页2「语音识别」开关控制启停）"/>
-                <Grid Margin="0,8,0,0">
+                <Grid Margin="0,16,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
