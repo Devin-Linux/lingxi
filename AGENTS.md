@@ -6,4 +6,6 @@
 
 - 动文档：按守则的精简体与三落点纪律执行。
 - 动代码：另读 README「环境红线」+ docs/DEVELOPMENT.md §3 各层改动清单。
-- git 只 commit 不 push；提交信息=中文要点列表。
+- git 只 commit 不 push——该约束**仅限 Linux master 侧**（发布另须主人明示）；
+  **win-main 侧每轮 commit + push**（不 push 则 SSD 中心仓库收不到 win 改动，
+  Linux 吸收轮无从做起）；提交信息=中文要点列表。
