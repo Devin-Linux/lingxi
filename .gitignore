@@ -2,4 +2,5 @@
 addon/build/
 __pycache__/
 .zcode/
+.claude/
 win/tsf/build/
