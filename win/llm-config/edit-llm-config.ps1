@@ -844,7 +844,7 @@ $xamlStr = @'
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}"
-                           Text="② 语音识别（说话转文字）· 本地 whisper 优先，云端识别兜底"/>
+                           Text="② 语音识别（说话转文字）· 云端识别为主，本地 whisper 备用（默认关，页2 开启）"/>
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -1186,10 +1186,10 @@ function Update-CleanupStatus {
 function Update-AsrCloudStatus {
     $asrCloudStatus = $win.FindName("asrCloudStatus")
     if ($Script:SelAsr.Count -eq 0) {
-        $asrCloudStatus.Text = "云端识别链为空——仅本地识别，whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
+        $asrCloudStatus.Text = "云端识别链为空——转写只靠本地识别（默认关，页2 开启）；未开启或 whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
         return
     }
-    $asrCloudStatus.Text = "云端识别链 = " + (($Script:SelAsr) -join " → ") + "（本地失败/未配置或录音>60s 时按序启用）"
+    $asrCloudStatus.Text = "云端识别链 = " + (($Script:SelAsr) -join " → ") + "（识别默认走云端；本地开启且失败或录音>60s 时按序兜底）"
 }
 
 function Populate-Grid {
