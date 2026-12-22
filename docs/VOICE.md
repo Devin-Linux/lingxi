@@ -189,8 +189,10 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
   关=写 false+停服）。
   **模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
   > `voice.json` 的 model > 默认 large-v3-turbo；win 侧 2026-12-21 起由
-  ime_lingxi 现读 voice.json——配置编辑器「大模型」页② 切模型写它+自动重启
-  whisper-server，重启/换机后选择不回退；切模型保留 local_asr 现值）。
+  ime_lingxi 现读 voice.json——配置编辑器切模型（页1② 或页2「语音识别」
+  下拉，同源联动、选择即存）写它；服务运行中自动重启 whisper-server，
+  未运行仅存配置不拉起（默认关拍板，启停只归页2 开关），重启/换机后选择
+  不回退；切模型保留 local_asr 现值）。
   总开关开 + exe+模型齐备才注入
   `LINGXI_VOICE_ASR_SERVER_URL`——缺一即 ≤60s 直接云端链（win 退化态）。
   挂了不自救：转写失败自动落云端链（与 Linux 停服语义一致），下次登录/IME

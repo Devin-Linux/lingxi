@@ -11,8 +11,10 @@
 #     现读服务链：整理序→cloud-llm.conf（模型/超时取整理列，extra 随行）、
 #     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
 #     旧格式清单自动从两链重建+同名合并（行为零变化）。
-#   页1② 本地识别模型 = voice.json（env > voice.json > 默认，与 Linux 同款）；
-#     切换 = 写 voice.json + 重启 whisper-server（自动）；「浏览…」可选任意 ggml。
+#   页1②/页2「语音识别」下拉 = voice.json（env > voice.json > 默认，与 Linux
+#     同款）；两框同源联动，选择即存：服务运行中→重启生效；未运行→仅保存
+#     （不拉起，页2 开关管启停）；页1 服务未运行时框内显示「当前本地模型未
+#     运行」提示（2026-12-22 主人令）；「浏览…」可选任意 ggml。
 #   页1① 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
 #     可行），不做模型选择；语音整理已纯云端化（本地退路撤除）。
 # 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
@@ -844,22 +846,9 @@ $xamlStr = @'
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}"
-                           Text="② 语音识别（说话转文字）· 云端识别为主，本地 whisper 备用（默认关，页2 开启）"/>
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="330" HorizontalAlignment="Left" Margin="0,0,12,0"/>
-                  <Button x:Name="asrApply" Grid.Column="2" Content="应用并重启服务" Margin="0,0,8,0"/>
-                  <Button x:Name="asrBrowse" Grid.Column="3" Content="浏览…"/>
-                </Grid>
-                <TextBlock x:Name="asrStatus" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
-                           Text="云端识别链（平台需在「模型配置」页填「识别模型」；本地失败/未配置或录音&gt;60s 时按序启用；列表序=优先序）"/>
+                           Text="② 语音识别 · 云端识别为主，本地 whisper 备用"/>
+                <TextBlock Style="{StaticResource SubText}"
+                           Text="云端识别链（识别默认走云端；平台需在「模型配置」页填「识别模型」；列表序=兜底顺序，本地开启且失败或录音&gt;60s 时按序启用）"/>
                 <Grid Margin="0,8,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="340"/>
@@ -880,6 +869,19 @@ $xamlStr = @'
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,16,0,0"
+                           Text="本地模型（选择即存：服务运行中自动重启生效，未运行仅保存——页2「语音识别」开关控制启停）"/>
+                <Grid Margin="0,8,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="330" HorizontalAlignment="Left" Margin="0,0,12,0"/>
+                  <Button x:Name="asrBrowse" Grid.Column="2" Content="浏览…"/>
+                </Grid>
+                <TextBlock x:Name="asrStatus" Margin="0,10,0,0" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
 
@@ -933,11 +935,15 @@ $xamlStr = @'
                 </Grid>
                 <Grid Margin="0,10,0,0">
                   <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="260"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBlock x:Name="localWhisperRow" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="localWhisperBtn" Grid.Column="1" Content="开/关"/>
+                  <TextBlock Grid.Column="0" Text="语音识别" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <ComboBox x:Name="whisperCombo" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,0,12,0"/>
+                  <TextBlock x:Name="localWhisperRow" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <Button x:Name="localWhisperBtn" Grid.Column="3" Content="开/关"/>
                 </Grid>
               </StackPanel>
             </Border>
@@ -1202,23 +1208,43 @@ function Populate-Grid {
     }
 }
 
-function Sync-AsrCombo {
-    # 下拉项 = models 目录 *.bin（按名排序）+ 清单外当前模型（绝对路径）
+function Combo-SelectedItem($cb) {
+    # 选中项文本（提示项是禁用的 ComboBoxItem，取其 Content）
+    $s = $cb.SelectedItem
+    if ($s -is [System.Windows.Controls.ComboBoxItem]) { return [string]$s.Content }
+    return [string]$s
+}
+
+function Sync-WhisperCombos([switch]$NotRunningHint) {
+    # 页1② 与页2「语音识别」两处下拉同源同步（=models 目录 *.bin 按名排序 +
+    # 清单外当前模型绝对路径）；-NotRunningHint 且服务未运行时，页1 框选中项
+    # 显示「当前本地模型未运行」（禁用项，仅提示不可选；2026-12-22 主人令）。
+    # 选择即存路径不带本开关，避免刚选好的模型立刻被提示覆盖。
     $Script:ComboSyncing = $true
     $asrCombo = $win.FindName("asrCombo")
+    $wCombo = $win.FindName("whisperCombo")
     $cur = Resolve-WhisperModel
-    $asrCombo.Items.Clear()
-    if (Test-Path $Script:WhisperModelsDir) {
-        Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
-            Sort-Object Name |
-            ForEach-Object { [void]$asrCombo.Items.Add($_.Name) }
+    foreach ($cb in @($asrCombo, $wCombo)) {
+        $cb.Items.Clear()
+        if (Test-Path $Script:WhisperModelsDir) {
+            Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
+                Sort-Object Name |
+                ForEach-Object { [void]$cb.Items.Add($_.Name) }
+        }
+        if ($cur -ne "") {
+            $curName = [IO.Path]::GetFileName($cur)
+            if ($cb.Items.IndexOf($curName) -lt 0) { [void]$cb.Items.Add($cur) }
+            $sel = $cb.Items.IndexOf($curName)
+            if ($sel -lt 0) { $sel = $cb.Items.IndexOf($cur) }
+            $cb.SelectedIndex = $sel
+        }
     }
-    if ($cur -ne "") {
-        $curName = [IO.Path]::GetFileName($cur)
-        if ($asrCombo.Items.IndexOf($curName) -lt 0) { [void]$asrCombo.Items.Add($cur) }
-        $sel = $asrCombo.Items.IndexOf($curName)
-        if ($sel -lt 0) { $sel = $asrCombo.Items.IndexOf($cur) }
-        $asrCombo.SelectedIndex = $sel
+    if ($NotRunningHint -and -not (Get-WhisperRunning)) {
+        $hint = New-Object System.Windows.Controls.ComboBoxItem
+        $hint.Content = "当前本地模型未运行"
+        $hint.IsEnabled = $false
+        [void]$asrCombo.Items.Add($hint)
+        $asrCombo.SelectedIndex = $asrCombo.Items.Count - 1
     }
     $Script:ComboSyncing = $false
 }
@@ -1264,10 +1290,10 @@ function Update-LocalStatus {
         $localWhisperRow.Text = "whisper · :9081 · 未安装（转写走云端识别链）"
     } elseif ($wOk) {
         $asrStatus.Text = "运行中 · :$($Script:WhisperPort) /health ok · 模型 $wmTxt$envNote"
-        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 运行中 · $flagTxt"
+        $localWhisperRow.Text = "whisper · :9081 · 运行中 · $flagTxt"
     } else {
         $asrStatus.Text = "未运行（转写自动落云端识别链）· 当前模型 $wmTxt · 开关开才会自启"
-        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 未运行 · $flagTxt"
+        $localWhisperRow.Text = "whisper · :9081 · 未运行 · $flagTxt"
     }
 }
 
@@ -1289,11 +1315,10 @@ function Toggle-Llama {
     Update-LocalStatus
 }
 
-# ---- 页1② 识别模型应用（写 voice.json + 重启 whisper-server）----
-$win.FindName("asrApply").Add_Click({
-    $asrCombo = $win.FindName("asrCombo")
-    $item = [string]$asrCombo.SelectedItem
-    if ($item -eq "") { return }
+# ---- 页1②/页2 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
+#      未运行→仅保存不拉起——默认关拍板，启停只归页2 开关；两框任一改动即同步）----
+function Apply-WhisperModel([string]$item) {
+    if ($item -eq "" -or $item -eq "当前本地模型未运行") { return }
     $model = Resolve-ModelItem $item
     if ($model -eq "" -or -not (Test-Path $model)) {
         Set-Status "模型文件不存在：$model" $true
@@ -1301,32 +1326,44 @@ $win.FindName("asrApply").Add_Click({
     }
     try {
         Write-VoiceJson $model
-        if (Get-WhisperRunning) { $null = Stop-WhisperServer }
-        Start-WhisperServer $model
-        $ready = Wait-WhisperReady 25
-        Update-LocalStatus
-        if ($ready) {
-            Set-Status "识别模型已切换为 $([IO.Path]::GetFileName($model))（voice.json 已写，服务已重启就绪）" $false
+        if (Get-WhisperRunning) {
+            $null = Stop-WhisperServer
+            Start-WhisperServer $model
+            $ready = Wait-WhisperReady 25
+            Sync-WhisperCombos
+            Update-LocalStatus
+            if ($ready) {
+                Set-Status "识别模型已切换为 $([IO.Path]::GetFileName($model))（voice.json 已写，服务已重启就绪）" $false
+            } else {
+                Set-Status "已切换并拉起但服务未就绪（看 $Script:WhisperLog）" $true
+            }
         } else {
-            Set-Status "已切换并拉起但服务未就绪（看 $Script:WhisperLog）" $true
+            Sync-WhisperCombos
+            Update-LocalStatus
+            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，页2 开启后生效）" $false
         }
     } catch {
         Set-Status "切换失败: $($_.Exception.Message)" $true
     }
+}
+$win.FindName("asrCombo").Add_SelectionChanged({
+    if ($Script:ComboSyncing) { return }
+    Apply-WhisperModel (Combo-SelectedItem $win.FindName("asrCombo"))
+})
+$win.FindName("whisperCombo").Add_SelectionChanged({
+    if ($Script:ComboSyncing) { return }
+    Apply-WhisperModel (Combo-SelectedItem $win.FindName("whisperCombo"))
 })
 
-# ---- 页1② 浏览清单外 ggml（仅选中，应用时才重启）----
+# ---- 页1② 浏览清单外 ggml（选中即走上面「选择即存」路径）----
 $win.FindName("asrBrowse").Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Filter = "whisper 模型 (*.bin)|*.bin|全部文件 (*.*)|*.*"
     if (Test-Path $Script:WhisperModelsDir) { $dlg.InitialDirectory = $Script:WhisperModelsDir }
     if ($dlg.ShowDialog($win) -eq $true) {
         $asrCombo = $win.FindName("asrCombo")
-        $Script:ComboSyncing = $true
         if ($asrCombo.Items.IndexOf($dlg.FileName) -lt 0) { [void]$asrCombo.Items.Add($dlg.FileName) }
         $asrCombo.SelectedItem = $dlg.FileName
-        $Script:ComboSyncing = $false
-        Set-Status "已选清单外模型，点「应用并重启服务」生效（写 voice.json + 重启 whisper-server）" $false
     }
 })
 
@@ -1357,6 +1394,7 @@ $win.FindName("localWhisperBtn").Add_Click({
     } catch {
         Set-Status "whisper 开关失败: $($_.Exception.Message)" $true
     }
+    Sync-WhisperCombos -NotRunningHint
     Update-LocalStatus
 })
 
@@ -1506,11 +1544,12 @@ if (-not $AutoSaveTest) {
     Load-All
     Populate-Grid
     Sync-CloudUi
-    Sync-AsrCombo
+    Sync-WhisperCombos
     # 测试钩子：LINGXI_CONFIG_TAB=2 直开「模型配置」页（截图目检用，无副作用）
     if ($env:LINGXI_CONFIG_TAB -eq "2") { $win.FindName("tabs").SelectedIndex = 1 }
     $win.Add_Loaded({
         Update-LocalStatus
+        Sync-WhisperCombos -NotRunningHint
         # 后台 pythonw 拉起受 Windows 前台锁：窗口会开在当前全屏应用后面
         # （2026-12-21 主人实机「点击出不来」的根因），Loaded 后短暂置顶
         # 抢前再归还，任务栏橙闪变成真到前台
