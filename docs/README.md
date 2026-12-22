@@ -115,7 +115,11 @@
   label（计时/Esc）FILL 拉伸致偏高 ~4px 改 y_align 居中 +「正在听…」
   撤加粗（主人「没必要加粗」）。同日拍板：本地 whisper ASR **备而不用**
   （云端识别质量够日用，9081 默认关闭、桌面开关随用随开，Linux 侧；
-  整理链超时统一 10s〔本机 cloud-llm.conf 落实〕）。
+  整理链超时统一 10s〔本机 cloud-llm.conf 落实〕）。同日第二拍板
+  「**除非配置手动开启，不要自动启动**」：win 侧 prewarm 顺带拉起与
+  HKCU Run 开机自启一并收进 voice.json `local_asr` 总开关（缺=关，
+  编辑器页2「本地识别」开关写它；关=不注入 ASR URL 转写直走云端，
+  开=原自启行为恢复；README 正文 ≤60s 口径同步对齐）。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；同日修复轮
   +1=Ready 限期；22 日 A28 语音对齐轮

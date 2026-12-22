@@ -179,7 +179,9 @@ SendInput 注入（PIME DLL 管道纯同步、异步 TSF commit 需 DLL 并发�
 51e852a 复活；**本地 ASR=whisper.cpp Vulkan 核显版**（本机 MSVC+CMake+
 LunarG SDK 构建 GGML_VULKAN=ON，whisper-server+large-v3-turbo-q5_0 574MB
 部署 `%LOCALAPPDATA%\lingxi\voice\whisper\`，IME prewarm 线程 + HKCU Run
-开机自启共用幂等函数拉起，
+开机自启共用幂等函数拉起（**2026-12-22 主人第二拍板起默认关**：自启收进
+`voice.json` `local_asr` 总开关，除非配置手动开启不自动启动；转写默认直走
+云端链——云端识别质量够日用，本地备而不用），
 exe+模型齐备才注入 LINGXI_VOICE_ASR_SERVER_URL——链序保持两端共同规则
 不动：≤60s 先本地失败落云端链、>60s 直云端）；云端链模型=**mimo-v2.5-asr**
 （官方 API 同款协议 chat/completions+input_audio，实测销案）。

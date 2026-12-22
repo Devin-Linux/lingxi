@@ -70,9 +70,11 @@
 #   收尾 cancel 会杀在途筛选，#31）。server 侧：
 #   LINGXI_VOICE_RECORD_CMD=lingxi-rec.exe（存在才给）+ 静音自动停
 #   LINGXI_VOICE_SILENCE_STOP_MS=2000；ASR=本地 whisper.cpp Vulkan 核显版
-#   （voice\whisper\，exe+模型齐备才注入 LINGXI_VOICE_ASR_SERVER_URL，
-#   2026-12-08 部署），链序与两端共同规则一致：≤60s 先打本地、失败落云端
-#   识别链（cloud-asr.conf，mimo-v2.5-asr）、>60s 直走云端。
+#   （voice\whisper\，**默认关**——2026-12-22 主人拍板：云端识别质量够
+#   日用，本地备而不用；voice.json local_asr（编辑器页2 开关）开了才注入
+#   LINGXI_VOICE_ASR_SERVER_URL + 允许 prewarm/开机自启拉起，exe+模型
+#   齐备是第二道条件），链序与两端共同规则一致：≤60s 先打本地、失败落
+#   云端识别链（cloud-asr.conf，mimo-v2.5-asr）、>60s 直走云端。
 # 候选窗布局：词库 10 列网格（一行 10 条）、▸ 翻页行跟在词库行末
 #   （放不下才另起一行）；行宽预算按屏幕工作区自适应。
 #   历史注记：AI 行带独立分区（分隔线 + pill 底 + 续写 ⇥）已随 A14 撤除。
@@ -482,9 +484,28 @@ def _whisper_model_path():
     return WHISPER_MODEL
 
 
+def _local_asr_enabled():
+    """本地 ASR 总开关（2026-12-22 主人拍板：默认关、备而不用——云端识别
+    质量够日用；除非配置手动开启，prewarm 顺带拉起/开机自启一律不启动）。
+    voice.json 的 local_asr 布尔（缺=关；编辑器页2 开关写它）；env
+    LINGXI_VOICE_ASR_SERVER_URL 显式设置视为手动开启（高级用法，尊重）。
+    文件缺失/坏 JSON 一律落关，开关路径零异常。"""
+    if os.environ.get("LINGXI_VOICE_ASR_SERVER_URL"):
+        return True
+    try:
+        with open(os.path.join(VOICE_DIR, "voice.json"), "r",
+                  encoding="utf-8") as f:
+            return bool(json.load(f).get("local_asr", False))
+    except (OSError, ValueError):
+        return False
+
+
 def _whisper_asr_url():
-    """本地 ASR 基址（exe+模型齐备才给；缺失=None → server 侧 ≤60s 直接走
-    云端识别链，与「win=无本地直接云端」退化口径一致）。"""
+    """本地 ASR 基址（开关开 + exe+模型齐备才给；缺一=None → server 侧
+    ≤60s 录音直接走云端识别链、零本地试探等待，与「win=无本地直接云端」
+    退化口径一致）。"""
+    if not _local_asr_enabled():
+        return None
     if os.path.isfile(WHISPER_EXE) and os.path.isfile(_whisper_model_path()):
         return "http://127.0.0.1:%d" % WHISPER_PORT
     return None
@@ -500,8 +521,14 @@ def _ensure_whisper_server():
     launcher（HKCU Run → pythonw → voice/start-whisper.py，本函数即全部
     逻辑，参数/判定零漂移）。挂了不自救：server 侧转写失败自动落云端
     识别链（与 Linux 停服语义一致），下次登录/IME 重启时恢复。
+    2026-12-22 主人拍板：默认关（备而不用）——总开关未开时本函数直接
+    返回，prewarm 副作用与开机自启 launcher 都不再拉起；开关开（编辑器
+    页2 / voice.json local_asr / env 显式设 ASR URL）则原行为不变。
     stdout/stderr 落文件（同 lingxi-server spawn 的教训：pythonw 下无效
     句柄 + 热路径 stderr 输出 = 静默退场）。参数与 Linux 同款（-l zh）。"""
+    if not _local_asr_enabled():
+        _log("whisper-server disabled (local_asr off), skip")
+        return
     global _whisper_last_spawn
     with _whisper_spawn_lock:
         try:
@@ -545,11 +572,13 @@ def _server_env():
     if os.path.isfile(rec):
         env["LINGXI_VOICE_RECORD_CMD"] = '"%s"' % rec
     env.setdefault("LINGXI_VOICE_SILENCE_STOP_MS", "2000")
-    # 本地 ASR（存在才给；server 侧 ≤60s 先打本地、失败落云端链，
-    # >60s 直云端——两端共同分流规则，server 代码零改动）
+    # 本地 ASR（配置开关开才注入，2026-12-22 拍板默认关=云端直走零本地
+    # 试探等待；env 显式设置视为手动开启，setdefault 尊重用户值不覆盖。
+    # server 侧 ≤60s 先打本地、失败落云端链，>60s 直云端——两端共同分流
+    # 规则，server 代码零改动）
     asr = _whisper_asr_url()
     if asr:
-        env["LINGXI_VOICE_ASR_SERVER_URL"] = asr
+        env.setdefault("LINGXI_VOICE_ASR_SERVER_URL", asr)
     return env
 
 
@@ -618,7 +647,8 @@ class LingxiPipe:
                     time.sleep(0.2)
                 _log("prewarm timeout")
             threading.Thread(target=_prewarm, daemon=True).start()
-            # 本地 ASR 顺带拉起（幂等 health 探测；后台线程，不占按键路径）
+            # 本地 ASR 顺带拉起（开关开才真拉——_ensure 入口门控，默认关；
+            # 幂等 health 探测；后台线程，不占按键路径）
             threading.Thread(target=_ensure_whisper_server,
                              daemon=True).start()
         except OSError as e:

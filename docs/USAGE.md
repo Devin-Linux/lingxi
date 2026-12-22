@@ -286,7 +286,9 @@ win 侧部署（本地部署参数/配置工具；启停机外安排不入文档
   云端识别链勾选排序；③ 整理=云端整理链勾选排序（列表序=兜底序；▲▼ 调序
   选中不丢）。页2=本地两族（llama.cpp/whisper 状态+开关）+ 云端平台网格
   （新增/删除/改字段，改动即存、.bak、外部修改守卫；两条链=生成物，外部
-  手改会被提示跳过重生成）。**编辑器进程声明 DPI 感知**（SetProcessDPIAware
+  手改会被提示跳过重生成）。**whisper 开关=本地识别总开关**（2026-12-22
+  拍板：写 voice.json `local_asr`，缺=关——关则转写直走云端识别链且
+  prewarm/开机自启一律不拉起，开则自动拉起接管；切模型不碰开关）。**编辑器进程声明 DPI 感知**（SetProcessDPIAware
   + AutoScaleMode.Dpi，高缩放屏文字原生渲染不模糊——主人 250% 屏反馈修复）。
   目标文件已随合并迁移 LOCALAPPDATA（2026-11-07，FEATURES A4）；
 - 平台模板（2026-11-05 主人定稿）：DeepSeek `https://api.deepseek.com` +

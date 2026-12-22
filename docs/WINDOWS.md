@@ -31,8 +31,11 @@
   `test_logic` 离线仿真全绿（241 checks，含 12-09 复核轮 Ctrl+Shift 和弦/
   idle 收窗 5 例、同日晚 #31 tid 拆分回归 8 例）+ e2e 隔离联调双模式全绿 + 实机手测（win 侧口径见
   FEATURES §1）
-- 最近一批：12-08 **A24 win 语音恢复 + 两端触发键改双击左 Ctrl**（本地
-  whisper.cpp Vulkan 核显版常驻 `:9081` + 云端 `mimo-v2.5-asr` + server 静音自动停
+- 最近一批：12-22 **本地 ASR 默认关拍板落地（win 侧门控）**——prewarm 顺带
+  拉起与 HKCU Run 开机自启收进 `voice.json` `local_asr` 总开关（缺=关，
+  编辑器页2 开关写；关=不注入 ASR URL 转写直走云端，开=原自启恢复），
+  test_logic +11 例；此前 12-08 **A24 win 语音恢复 + 两端触发键改双击左 Ctrl**（本地
+  whisper.cpp Vulkan 核显版 ~~常驻~~ `:9081`（12-22 起 local_asr 开关门控，默认不自启）+ 云端 `mimo-v2.5-asr` + server 静音自动停
   VAD `rms / 32768.0` 量纲归一修复 + 两端左 Ctrl 三边界对齐，实机验收通过）；
   此前 12-06/07 **A17–A23 批次**（长词前缀联想/候选窗删词置顶/句尾联想降噪与
   默认关/中英混输/V 模式与 #24 乘号修复/语音深整 + A15 真词命中不装配拼字组合）；
@@ -951,3 +954,14 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
   自动恢复/降级呈现；红绿反证：探测读改回无界 readline → t105 精准变红；
   测试基建坑：DisconnectNamedPipe 打在 ConnectNamedPipe 等待中的句柄=
   调用方卡死，假服务 kill 须经 accept 线程收句柄）；e2e_partial 过。
+- **2026-12-22 本地 ASR 默认关拍板（主人第二拍板，覆盖 A24「常驻自启」与
+  同日 0943211「win prewarm 自启不动」）**：本地 whisper **备而不用、
+  默认不自启**——云端识别质量够日用。prewarm 顺带拉起 + HKCU Run 开机
+  自启 launcher 一并收进总开关 `voice.json` 的 `local_asr`（缺=关；
+  env `LINGXI_VOICE_ASR_SERVER_URL` 显式设置视为手动开启）：关=`_ensure_
+  whisper_server` 入口直接返回、`_server_env` 不注入 ASR URL（转写直走
+  云端链，零本地试探等待）；开=原行为恢复（HKCU Run 项不动，开机空跑
+  一次 launcher 即退）。开关唯一 UI 入口=编辑器页2「本地识别」开关
+  （开=写 true+拉起就绪，关=写 false+停服）；切模型（Write-VoiceJson）
+  保留开关现值。test_logic +11 例（开关合同：缺文件/model-only/开/URL
+  注入/env 尊重/坏 JSON 落关）。

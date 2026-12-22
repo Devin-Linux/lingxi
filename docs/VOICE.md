@@ -176,13 +176,22 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 - **拉起**：两处共用同一幂等函数 `_ensure_whisper_server`（`GET /health`
   已通即跳过；参数与 Linux 同款 `-m 模型 --host 127.0.0.1 --port 9081 -l zh`，
   日志 `voice\whisper\whisper-server.log`）——①IME 引擎 prewarm 后台线程；
-  ②**开机自启**（2026-12-08 主人拍板）：HKCU Run 项 `LingxiWhisper` →
+  ②开机自启（2026-12-08 拍板建）：HKCU Run 项 `LingxiWhisper` →
   pythonw 无窗执行 `%LOCALAPPDATA%\lingxi\voice\start-whisper.py`（launcher
   只做 import + 调 `_ensure_whisper_server`，参数/判定零漂移；拉起后本进程
-  即退、whisper 常驻）。**模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
+  即退、whisper 常驻）。
+  **自启门控（2026-12-22 主人第二拍板：默认关、备而不用，覆盖 12-08
+  「常驻自启」与同日「win prewarm 自启不动」旧口径）**：两处拉起收进
+  总开关 `local_asr`（voice.json 布尔，缺=关；env `LINGXI_VOICE_ASR_SERVER_URL`
+  显式设置视为手动开启）——关=两处自启都不拉起、`_server_env` 也不注入
+  ASR URL（转写直走云端识别链，零本地试探等待）；开=原行为恢复。
+  开关唯一 UI 入口=配置编辑器页2「本地识别」开关（开=写 true+拉起就绪，
+  关=写 false+停服）。
+  **模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
   > `voice.json` 的 model > 默认 large-v3-turbo；win 侧 2026-12-21 起由
   ime_lingxi 现读 voice.json——配置编辑器「大模型」页② 切模型写它+自动重启
-  whisper-server，重启/换机后选择不回退）。exe+模型齐备才注入
+  whisper-server，重启/换机后选择不回退；切模型保留 local_asr 现值）。
+  总开关开 + exe+模型齐备才注入
   `LINGXI_VOICE_ASR_SERVER_URL`——缺一即 ≤60s 直接云端链（win 退化态）。
   挂了不自救：转写失败自动落云端链（与 Linux 停服语义一致），下次登录/IME
   重启恢复。进程内防双拉（Lock+30s 在途节流）同日落地——仅靠 health 幂等
@@ -212,7 +221,7 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 | `LINGXI_VOICE_PARTIAL_MS` | `2200` | 录音中流式转写间隔（毫秒）；`0` 关闭实时转写，只留波形/状态。累积超 30s 后暂停流式等最终结果 |
 | `LINGXI_VOICE_KEEP_WAV` | 未设 | `=1` 才把 WAV 落 %TEMP%（排障；2026-12-21 起 WAV 全程内存直传，缺省不落盘） |
 | `LINGXI_VOICE_DIR` | 未设 | 覆盖语音数据根目录（默认 `~/.local/share/lingxi/voice`——whisper 安装与 ggml 模型都在其下，install-voice.sh 同步认它）；换机/多套模型并存测试用 |
-| `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh` |
+| `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh`；win 侧由 ime_lingxi 按 `voice.json` 的 `local_asr` 开关注入（2026-12-22 拍板默认关=不注入、云端直走；env 显式设置视为手动开启、尊重不覆盖） |
 | `LINGXI_VOICE_ASR_CLOUD` | `~/.config/lingxi/cloud-asr.conf` | 云端**语音识别兜底链**（同款节格式；Linux 桌面快捷方式可编辑，win=右键菜单编辑器「大模型」页② 勾选排序自动生成，清单落 `cloud-models.conf`——勿手改生成物，会被编辑器按清单重写）：本地 whisper server 失败（或未配置本地服务）后按序上云（MiMo `mimo-v2.5-asr` 等 OpenAI `input_audio` 形态，实测可用）；未配置本地服务但有此链时语音仍可用（启用门放宽，直接走云）。**录音超 60s 最终转写直接走本链**（跳过本地，60s 超时下限）。只进最终转写，不进流式增量（防云端调用费） |
 | `LINGXI_VOICE_DICT_PUNCT` | 开 | `=0` 关闭口述标点映射（"逗号/句号/问号/换行"等 → 符号，规则层不过 LLM） |
 | `LINGXI_VOICE_PY_GUIDE` | 关 | `=1` 整理 prompt 附转写逐字读音——S2 拼音引导 **4B 实测否决**（同音 0/4 且整理变保守，读音与错字自洽零信息量），存档复现用；正解 = whisper n-best 另排期（history/AI-S2-PYGUIDE.md（git 历史）） |

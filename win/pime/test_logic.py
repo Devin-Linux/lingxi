@@ -5,6 +5,7 @@
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 
@@ -1489,6 +1490,54 @@ finally:
         os.environ.pop("LINGXI_VOICE_SILENCE_STOP_MS", None)
     else:
         os.environ["LINGXI_VOICE_SILENCE_STOP_MS"] = _orig_sil
+
+# 91b. 本地 ASR 总开关（2026-12-22 拍板：默认关、备而不用——voice.json
+# local_asr 缺=关；关时 _whisper_asr_url=None、_server_env 不注入
+# LINGXI_VOICE_ASR_SERVER_URL；开时 exe+模型齐备才给 URL；env 显式设置
+# 视为手动开启且 _server_env 尊重用户值不覆盖）
+_orig_vd = m.VOICE_DIR
+_orig_wexe = m.WHISPER_EXE
+_orig_asr_env = os.environ.pop("LINGXI_VOICE_ASR_SERVER_URL", None)
+try:
+    m.VOICE_DIR = tempfile.mkdtemp(prefix="lingxi-asr-t")
+    m.WHISPER_EXE = os.path.join(m.VOICE_DIR, "no-such-whisper.exe")
+    check("asr off default (no voice.json)", m._local_asr_enabled(), False)
+    check("asr off url none", m._whisper_asr_url(), None)
+    check("asr off no env inject",
+          m._server_env().get("LINGXI_VOICE_ASR_SERVER_URL"), None)
+    _vj = os.path.join(m.VOICE_DIR, "voice.json")
+    with open(_vj, "w", encoding="utf-8") as f:
+        f.write('{"model": "x.bin"}')            # 只有 model 无开关 → 关
+    check("asr off model-only json", m._local_asr_enabled(), False)
+    with open(_vj, "w", encoding="utf-8") as f:
+        f.write('{"model": "x.bin", "local_asr": true}')
+    check("asr on via json", m._local_asr_enabled(), True)
+    check("asr on url none when exe missing", m._whisper_asr_url(), None)
+    m.WHISPER_EXE = os.path.join(m.VOICE_DIR, "fake-whisper.exe")
+    open(m.WHISPER_EXE, "wb").close()            # exe + 模型齐备 → 给 URL
+    _fm = os.path.join(m.VOICE_DIR, "fake-model.bin")
+    open(_fm, "wb").close()
+    with open(_vj, "w", encoding="utf-8") as f:
+        f.write('{"model": "%s", "local_asr": true}'
+                % _fm.replace("\\", "\\\\"))
+    check("asr on url given", m._whisper_asr_url(),
+          "http://127.0.0.1:%d" % m.WHISPER_PORT)
+    check("asr on env inject", m._server_env().get("LINGXI_VOICE_ASR_SERVER_URL"),
+          "http://127.0.0.1:%d" % m.WHISPER_PORT)
+    os.environ["LINGXI_VOICE_ASR_SERVER_URL"] = "http://127.0.0.1:9999"
+    check("asr on via env", m._local_asr_enabled(), True)
+    check("asr env user value kept", m._server_env().get("LINGXI_VOICE_ASR_SERVER_URL"),
+          "http://127.0.0.1:9999")
+    os.environ.pop("LINGXI_VOICE_ASR_SERVER_URL", None)
+    m.VOICE_DIR = os.path.join(m.VOICE_DIR, "gone")   # voice.json 读不到
+    check("asr off broken json dir", m._local_asr_enabled(), False)
+finally:
+    m.VOICE_DIR = _orig_vd
+    m.WHISPER_EXE = _orig_wexe
+    if _orig_asr_env is None:
+        os.environ.pop("LINGXI_VOICE_ASR_SERVER_URL", None)
+    else:
+        os.environ["LINGXI_VOICE_ASR_SERVER_URL"] = _orig_asr_env
 
 # 92. Ctrl+Shift 和弦不是 Shift 轻点：不切中英（2026-12-09 复核 P1 回归——
 # 旧代码 fD 的 Shift 分支无条件清 _shift_used，Ctrl 按住时的 Shift 抬起

@@ -287,7 +287,7 @@ function Prune-Sel {
     return ,$warn
 }
 
-# ---- voice.json（页1② 本地识别模型）----
+# ---- voice.json（页1② 本地识别模型 + 页2 本地识别总开关）----
 function Read-VoiceJson {
     # voice.json 的 model 字段（空串 = 未设）。文件须无 BOM（ime_lingxi.py
     # 以 encoding="utf-8" 读，BOM 会让 json.load 抛错静默落默认模型）。
@@ -298,10 +298,30 @@ function Read-VoiceJson {
     } catch { return "" }
 }
 
+function Read-VoiceJsonFlag {
+    # voice.json 的 local_asr 布尔（缺=关）。2026-12-22 主人拍板：本地识别
+    # 默认关、备而不用——开关开才允许 prewarm/开机自启拉起 whisper-server
+    #（ime_lingxi._local_asr_enabled 同款语义）。
+    if (-not (Test-Path $Script:VoiceJsonPath)) { return $false }
+    try {
+        return [bool]((Get-Content $Script:VoiceJsonPath -Raw -Encoding UTF8 |
+                       ConvertFrom-Json).local_asr)
+    } catch { return $false }
+}
+
 function Write-VoiceJson([string]$model) {
     $dir = Split-Path $Script:VoiceJsonPath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-    $json = ConvertTo-Json @{ model = $model } -Compress
+    # local_asr 保留现值：切模型不碰开关（缺=关）
+    $json = ConvertTo-Json @{ model = $model; local_asr = (Read-VoiceJsonFlag) } -Compress
+    [System.IO.File]::WriteAllText($Script:VoiceJsonPath, $json, $utf8NoBomEnc)
+}
+
+function Write-VoiceJsonFlag([bool]$on) {
+    # 只改 local_asr，model 保留现值（页2 本地识别总开关写这里）
+    $dir = Split-Path $Script:VoiceJsonPath
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $json = ConvertTo-Json @{ model = (Read-VoiceJson); local_asr = $on } -Compress
     [System.IO.File]::WriteAllText($Script:VoiceJsonPath, $json, $utf8NoBomEnc)
 }
 
@@ -1234,6 +1254,8 @@ function Update-LocalStatus {
     $wm = Resolve-WhisperModel
     $wmTxt = if ($wm -ne "") { [IO.Path]::GetFileName($wm) } else { "（模型缺失）" }
     $envNote = if ($env:LINGXI_VOICE_ASR_MODEL) { " · env LINGXI_VOICE_ASR_MODEL 在设（voice.json 暂不生效）" } else { "" }
+    # 自启态（2026-12-22 拍板：本地识别默认关，开关开才 prewarm/开机自启拉起）
+    $flagTxt = if (Read-VoiceJsonFlag) { "自启=开" } else { "自启=关·默认" }
     $tw = if ($wOk) { $Script:BrOk } else { $Script:BrErr }
     $asrStatus.Foreground = $tw
     $localWhisperRow.Foreground = $tw
@@ -1242,10 +1264,10 @@ function Update-LocalStatus {
         $localWhisperRow.Text = "whisper · :9081 · 未安装（转写走云端识别链）"
     } elseif ($wOk) {
         $asrStatus.Text = "运行中 · :$($Script:WhisperPort) /health ok · 模型 $wmTxt$envNote"
-        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 运行中"
+        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 运行中 · $flagTxt"
     } else {
-        $asrStatus.Text = "未运行（转写自动落云端识别链）· 当前模型 $wmTxt"
-        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 未运行"
+        $asrStatus.Text = "未运行（转写自动落云端识别链）· 当前模型 $wmTxt · 开关开才会自启"
+        $localWhisperRow.Text = "whisper · :9081 · $wmTxt（语音识别）· 未运行 · $flagTxt"
     }
 }
 
@@ -1308,23 +1330,27 @@ $win.FindName("asrBrowse").Add_Click({
     }
 })
 
-# ---- 页2 whisper 开关 ----
+# ---- 页2 whisper 开关（=本地识别总开关：写 voice.json local_asr + 启停服。
+#      2026-12-22 拍板：开关=配置开启的唯一入口，开则 prewarm/开机自启接管，
+#      关则转写走云端识别链且不再自启）----
 $win.FindName("localWhisperBtn").Add_Click({
     try {
         if (Get-WhisperRunning) {
             $null = Stop-WhisperServer
-            Set-Status "本地识别服务已关闭（转写自动落云端识别链）" $false
+            Write-VoiceJsonFlag $false
+            Set-Status "本地识别已关闭（local_asr=false 已写入；转写走云端识别链，重启/开机不再自启）" $false
         } else {
             $model = Resolve-WhisperModel
             if ($model -eq "") {
                 Set-Status "模型缺失（voice.json 与默认 large-v3-turbo 均不存在），无法拉起" $true
             } else {
+                Write-VoiceJsonFlag $true
                 Start-WhisperServer $model
                 $ready = Wait-WhisperReady 25
                 if ($ready) {
-                    Set-Status "本地识别服务已开启（:$($Script:WhisperPort) 就绪）" $false
+                    Set-Status "本地识别已开启（local_asr=true 已写入；服务就绪 :$($Script:WhisperPort)，重启/开机自动拉起）" $false
                 } else {
-                    Set-Status "已拉起但服务未就绪（看 $Script:WhisperLog）" $true
+                    Set-Status "已写入配置并拉起但服务未就绪（看 $Script:WhisperLog）" $true
                 }
             }
         }
@@ -1542,9 +1568,15 @@ if ($AutoSaveTest) {
     $null = Save-All "reorder-probe"
     $llm3 = Read-ConfFile $Script:LlmChainPath
     $ok = $ok -and ($llm3.Count -eq 1) -and ($llm3[0].name -eq "DeepSeek")
-    # ④ voice.json 回读（探针路径）
+    # ④ voice.json 回读（探针路径）+ local_asr 开关（2026-12-22 拍板）：
+    #    写开关不影响 model；切模型保留开关现值
+    Write-VoiceJsonFlag $true
     Write-VoiceJson "C:\models\probe-whisper.bin"
-    $vOk = ((Read-VoiceJson) -eq "C:\models\probe-whisper.bin")
+    $vOk = ((Read-VoiceJson) -eq "C:\models\probe-whisper.bin") -and
+           ((Read-VoiceJsonFlag) -eq $true)
+    Write-VoiceJsonFlag $false
+    $vOk = $vOk -and (((Read-VoiceJson) -eq "C:\models\probe-whisper.bin") -and
+                      ((Read-VoiceJsonFlag) -eq $false))
     # ⑤ 外部修改守卫：外部晚于基线 2s 写清单 → 再保存应被拒（不覆盖外部新值）
     Start-Sleep -Seconds 3
     [System.IO.File]::WriteAllText($Script:RegistryPath, "# external write`n[X]`n整理模型 = x", [System.Text.Encoding]::UTF8)
