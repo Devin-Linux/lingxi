@@ -42,8 +42,10 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
   Linux 侧**——win 改完 push win-main 进本仓库（SSD 中心仓库），Linux 合并
   进 master、实跑复验后推 GitHub（origin=Devin-Linux/lingxi）；**win 侧直接
   发布已否决，勿重提**。push 约束按侧区分（2026-12-22 主人明示）：AGENTS.md
-  「只 commit 不 push」**仅限 Linux master 侧**；win-main 侧每轮须
-  **commit + push**（不 push 中心仓库收不到，吸收轮无从做起）。
+  「只 commit 不 push」**仅限 Linux master 侧**；win-main 侧每轮
+  **commit + push，但 push 仅限家里局域网**（SSD 中心仓库只在家庭内网可达；
+  不在家只 commit，回内网补 push——不 push 中心仓库收不到，吸收轮无从
+  做起）。
 - GitHub 历史重置（2026-12-22 主人定案）：GitHub 只保留当前版本**单一提交**，
   不保留历史，后续发布更新自重置点重新积累。原因：25bcc2b 跨线首并把压平前
   旧线（388 提交，含开源清洁前个人信息）带上 GitHub。旧历史仅存本地
