@@ -108,6 +108,10 @@ export class LingxiVoicePanel {
         this._recRow = new St.BoxLayout({style_class: 'lingxi-capsule-recrow'});
         this._listen = new St.Label({
             style_class: 'lingxi-capsule-listen', text: '正在听…'});
+        // 行内 label 默认 FILL 对齐会被拉到行高（行高由最大字号的「正在听…」
+        // 决定），ClutterText 从分配框顶部画字——小字号计时/提示视觉偏高
+        // （实测偏离中线 ~4px，主人 12-22「高度方向没有居中」打回）。统一
+        // 改居中：各 label 自然高、共享同一中线。
         this._bars = new St.BoxLayout({style_class: 'lingxi-capsule-bars'});
         for (let j = 0; j < BAR_COUNT; j++) {
             const bar = new St.Widget({
@@ -142,6 +146,8 @@ export class LingxiVoicePanel {
         this._card.add_child(this._cardLabel);
         this._card.add_child(this._text);
 
+        for (const c of [this._listen, this._timer, this._hint, this._badge])
+            c.set_y_align(Clutter.ActorAlign.CENTER);  // 见上：小字防偏高
         for (const c of [this._mic, this._recRow, this._card]) {
             c.set_y_align(Clutter.ActorAlign.CENTER);
             c.visible = false;
@@ -401,12 +407,12 @@ export class LingxiVoicePanel {
     }
 
     /** 录音行目标宽（布局常量拼装，与 _build/CSS 一一对应，行内加减内容
-     *  这里同步）：话筒 34 +「正在听…」62（11.5pt 加粗 4 全宽）+ 波形 109
-     *  （16*4+15*3）+ 计时 32 + 提示 51 + 间距 40（面板 10 + 行 10*3）+
-     *  内边距 32 = 360，+12 余量防字体实测偏宽把行内 label 压扁（压扁比
-     *  略宽难看得多）。为何不用 get_preferred_width 自然宽：本环境面板级
-     *  测宽返回未套扩展 CSS 的默认主题节点宽（间距/内边距/行内文字宽全
-     *  缺）——首版估宽偏大留 ~100px 空白（主人 12-23 对比图打回），撤估
+     *  这里同步）：话筒 34 +「正在听…」62（11.5pt 4 全宽；加粗 12-22 撤）+
+     *  波形 109（16*4+15*3）+ 计时 32 + 提示 51 + 间距 40（面板 10 +
+     *  行 10*3）+ 内边距 32 = 360，+12 余量防字体实测偏宽把行内 label 压扁
+     *  （压扁比略宽难看得多）。为何不用 get_preferred_width 自然宽：本环境
+     *  面板级测宽返回未套扩展 CSS 的默认主题节点宽（间距/内边距/行内文字
+     *  宽全缺）——首版估宽偏大留 ~100px 空白（主人 12-23 对比图打回），撤估
      *  宽改自然宽又塌到 240、label 压扁成点（12-22 截图打回），两向实测
      *  均不可靠，唯常量与 CSS 同源可控。 */
     _recW() {

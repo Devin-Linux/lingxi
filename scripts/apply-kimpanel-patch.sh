@@ -225,8 +225,11 @@ block = """
    话筒钮 #48484A、错误红 #FF6B6B（唯一功能色）；录音=果冻形全圆端
    （999px），整理/错误=12px 圆角文字卡；完成即收无 ✓（done 态已撤）。
    A29 修复轮（12-23 主人对比图「后面空了很多、不协调」）：撤估宽改自然
-   宽后，字号/间距/波形区按 win 比例上调（正在听 11.5pt 加粗、波形区
-   109px、行距 10px），录音胶囊收口贴内容不留尾随空白。 */
+   宽后，字号/间距/波形区按 win 比例上调（正在听 11.5pt、波形区 109px、
+   行距 10px），录音胶囊收口贴内容不留尾随空白。
+   修复轮 2：宽度终案=布局常量拼装（自然宽测宽本环境不可用）。
+   修复轮 3（12-22 截图）：正在听撤加粗（主人「没必要」）；行内小字
+   label 垂直居中修正在 JS 侧 y_align（FILL 拉伸致计时/Esc 偏高 ~4px）。 */
 .lingxi-capsule {
     spacing: 10px;
     background-color: rgba(28, 28, 30, 0.97);
@@ -250,7 +253,6 @@ block = """
 .lingxi-capsule-listen {
     color: #e7e5e5;
     font-size: 11.5pt;
-    font-weight: bold;
 }
 .lingxi-capsule-recrow {
     spacing: 10px;
