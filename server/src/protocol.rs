@@ -106,10 +106,20 @@ pub enum Request {
     },
     #[serde(rename = "voice_stop")]
     VoiceStop,
+    /// addon 轮询。target = 可选的当前焦点程序名（2026-12-22 编辑窗确认制：
+    /// Confirming 态 server 收下更新页脚目标并广播 watch；其余态忽略）。
     #[serde(rename = "voice_poll")]
-    VoicePoll,
+    VoicePoll {
+        #[serde(default)]
+        target: Option<String>,
+    },
     #[serde(rename = "voice_cancel")]
     VoiceCancel,
+    /// 编辑窗确认制（2026-12-22 Linux 对齐 win 12-21）：助手窗 Enter 回传
+    /// 改后文本 → Confirming 转 Ready（addon 轮询取走上屏）。空文本=取消
+    /// （server 侧防御，助手窗已在本地先判）。
+    #[serde(rename = "voice_confirm")]
+    VoiceConfirm { text: String },
     /// 语音事件推送流（悬浮面板）：电平/实时转写/最终结果。实际由 main.rs
     /// 在分发前拦截、接管连接逐行推送事件；这里只是协议层兜底声明。
     #[serde(rename = "voice_watch")]
@@ -226,12 +236,12 @@ pub fn handle_with_voice(
             },
             None => json!({"ok": false, "error": "语音输入未启用"}).to_string(),
         },
-        Request::VoicePoll => match voice {
+        Request::VoicePoll { target } => match voice {
             Some(v) => {
-                // 多行提交开关随 poll 下发：先走一次 300ms 节流的重载检查，
-                // 语音会话期间改 input.conf 也能热生效（与 Query 臂同机制）。
+                // 多行提交/编辑窗开关随 poll 下发：先走一次 300ms 节流的重载
+                // 检查，语音会话期间改 input.conf 也能热生效（与 Query 臂同机制）。
                 crate::input_conf::poll_global(engine);
-                let s = v.poll();
+                let s = v.poll_with_target(target.as_deref());
                 json!({
                     "ok": true,
                     "state": s.state,
@@ -244,6 +254,8 @@ pub fn handle_with_voice(
                     "llm_used": s.llm_used,
                     "edit": s.edit,
                     "multiline_commit": s.multiline_commit,
+                    // 编辑窗确认制开关（input.conf；addon 失焦存活判定用）
+                    "editor": s.editor_commit,
                     // 录音块 RMS 电平 0..1（win 浮标音量条；三位小数够用）
                     "level": (s.level_rms * 1000.0).round() / 1000.0,
                 })
@@ -257,6 +269,13 @@ pub fn handle_with_voice(
                 json!({"ok": true, "state": "idle"}).to_string()
             }
             None => json!({"ok": true, "state": "idle"}).to_string(),
+        },
+        Request::VoiceConfirm { text } => match voice {
+            Some(v) => match v.confirm(&text) {
+                Ok(()) => json!({"ok": true, "state": "ready"}).to_string(),
+                Err(e) => json!({"ok": false, "error": e}).to_string(),
+            },
+            None => json!({"ok": false, "error": "语音输入未启用"}).to_string(),
         },
         Request::VoiceWatch => {
             // 事件流由 main.rs 在分发前拦截（见 main.rs stream_watch）；
@@ -853,6 +872,29 @@ mod tests {
             let v: serde_json::Value = serde_json::from_str(&handle(line, &e, &l)).unwrap();
             assert_eq!(v["ok"], false, "{line}");
             assert!(v["error"].as_str().unwrap().contains("未启用"), "{line}");
+        }
+    }
+
+    #[test]
+    fn voice_confirm_and_poll_target_params_parse() {
+        // 2026-12-22 编辑窗确认制：voice_confirm（助手回传文本）与
+        // voice_poll 的可选 target（页脚目标捎带）字段解析——无 voice 引擎
+        // confirm 报未启用；poll 带不带 target 都能走到分发。
+        let e = engine_arc();
+        let l = test_learner(&e);
+        let v: serde_json::Value = serde_json::from_str(
+            &handle(r#"{"op":"voice_confirm","text":"确认文本"}"#, &e, &l),
+        )
+        .unwrap();
+        assert_eq!(v["ok"], false);
+        assert!(v["error"].as_str().unwrap().contains("未启用"));
+        for line in [
+            r#"{"op":"voice_poll"}"#,
+            r#"{"op":"voice_poll","target":"org.gnome.TextEditor"}"#,
+        ] {
+            let v: serde_json::Value = serde_json::from_str(&handle(line, &e, &l)).unwrap();
+            assert_eq!(v["ok"], false, "{line}");
+            assert_eq!(v["state"], "idle", "{line}");
         }
     }
 

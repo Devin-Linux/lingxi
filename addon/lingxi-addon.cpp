@@ -190,6 +190,54 @@ static std::string voiceStopHint(const LingxiConfig &config) {
     return joined.empty() ? "（Esc 取消）" : "（" + joined + " 结束，Esc 取消）";
 }
 
+/// 2026-12-22 两端对齐：读 input.conf「语音双击毫秒」（win 前端
+/// _load_voice_dbl_ms 同键同义）——双击窗宽，缺省 500，0=禁开录（录音中
+/// 单击停不受影响）。启动读一次，fcitx5 重启生效（addon 无热重载面）。
+static int loadVoiceDoubleMs() {
+    const char *xdg = std::getenv("XDG_CONFIG_HOME");
+    std::string base;
+    if (xdg && *xdg) {
+        base = xdg;
+    } else if (const char *home = std::getenv("HOME")) {
+        base = std::string(home) + "/.config";
+    }
+    if (base.empty())
+        return 500;
+    std::ifstream f(base + "/lingxi/input.conf");
+    if (!f)
+        return 500;
+    std::string line;
+    while (std::getline(f, line)) {
+        size_t start = line.find_first_not_of(" \t");
+        if (start == std::string::npos || line[start] == '#')
+            continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos)
+            continue;
+        std::string key = line.substr(start, eq - start);
+        size_t ke = key.find_last_not_of(" \t");
+        if (ke == std::string::npos)
+            continue;
+        key = key.substr(0, ke + 1);
+        std::string lower;
+        for (char &c : key)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (lower != "语音双击毫秒" && lower != "voice_double_tap_ms")
+            continue;
+        std::string val = line.substr(eq + 1);
+        size_t ve = val.find_last_not_of(" \t\r");
+        if (ve == std::string::npos)
+            continue;
+        val = val.substr(0, ve + 1);
+        try {
+            return std::max(0, std::stoi(val));
+        } catch (...) {
+            return 500; // 坏值按缺省（解析告警是 server input.conf 的事）
+        }
+    }
+    return 500;
+}
+
 /// 每个 InputContext 的组合态（拼音缓冲、中英态、重排状态）。
 class LingxiState : public InputContextProperty {
 public:
@@ -246,6 +294,10 @@ public:
     // P4 第二批 语音编辑: 本会话是"改写上一段"模式（F9 触发）——ready 后走
     // deleteSurroundingText+commitString 替换路径，而非普通 commit。
     bool voice_edit = false;
+    // 2026-12-22 编辑窗确认制开关（input.conf「语音编辑窗」，随 poll 下发）：
+    // reset 失焦存活判定用——开=processing/confirming 切窗存活（ready 转
+    // confirming 弹编辑窗），关=直投路径切窗即取消（防错窗上屏）。
+    bool voice_editor = false;
     // 上一次"组合/语音"上屏全文（语音编辑的改写对象；单独标点不算）。
     // 语音编辑成功后更新为改写结果，支持连续改写。
     std::string last_commit;
@@ -325,7 +377,8 @@ class LingxiEngine final : public InputMethodEngineV2 {
 public:
     explicit LingxiEngine(Instance *instance)
         : instance_(instance),
-          client_("", "~/.local/bin/lingxi-server") {
+          client_("", "~/.local/bin/lingxi-server"),
+          voice_dbl_ms_(loadVoiceDoubleMs()) {
         instance_->inputContextManager().registerProperty("lingxi-state", &factory_);
         // 语音轮询要打到发起语音的那个 IC（mostRecent 可能被别的窗口抢走）；
         // IC 销毁时清引用，防止悬垂指针。
@@ -447,9 +500,17 @@ private:
     void pollVoice(InputContext *ic);
     /// 录音/识别/错误状态显示在 preedit（客户端不支持内联时走候选窗上方）。
     void updateVoicePanel(InputContext *ic);
+    /// 编辑窗确认中清空 preedit（2026-12-22 确认制：状态归助手窗，win 同款）。
+    void clearVoicePreedit(InputContext *ic);
     /// 安排一次语音轮询（毫秒）；复用常驻定时器，回调不持旧 IC 指针。
     void armVoicePoll(int ms);
     void cancelVoicePoll();
+
+    /// 2026-12-22 两端对齐：双击左 Ctrl 的判定窗宽（input.conf「语音双击
+    /// 毫秒」，缺省 500，0=禁开录）。启动读一次，fcitx5 重启生效。
+    int voice_dbl_ms_;
+    /// 编辑窗确认中随 poll 捎给 server 的焦点程序名（页脚目标显示）。
+    std::string confirm_target_;
 
     // ---- §3.4 部署健壮性: server 握手/词典健康探测 ----
     /// 首次查询后（first=true）与候选连续 kHealthEmptyStreak 次为空时
@@ -1100,11 +1161,10 @@ void LingxiEngine::toggleVoice(InputContext *ic) {
         startVoice(ic);
     } else if (state->voice_phase == "recording") {
         stopVoice(ic);
-    } else if (state->voice_phase == "processing") {
-        cancelVoice(ic);
-    } else {
-        cancelVoice(ic);
     }
+    // processing/confirming 单击**不取消**（2026-12-21 win 定案，Linux 本轮
+    // 对齐）：静音自动停后 processing 是说话间隙常态，误碰会整段丢弃刚说
+    // 的话；取消走 Esc。confirming 的取消归编辑窗（Esc/Enter）。此处 no-op。
 }
 
 void LingxiEngine::startVoice(InputContext *ic) {
@@ -1132,6 +1192,7 @@ void LingxiEngine::startVoice(InputContext *ic) {
     state->voice_max_ms = 0;   // 时长徽标清零，等首个 poll 从 server 取回
     state->voice_elapsed_ms = 0;
     state->voice_last_s = -1;
+    confirm_target_.clear(); // 编辑窗页脚目标（新会话清零）
     updateVoicePanel(ic);
     ic->updateUserInterface(UserInterfaceComponent::StatusArea);
     // V1.2: 录音期间即开始轮询——拿流式转写 partial 刷新 preedit/悬浮面板。
@@ -1160,6 +1221,7 @@ void LingxiEngine::stopVoice(InputContext *ic) {
 void LingxiEngine::cancelVoice(InputContext *ic) {
     auto *state = ic->propertyFor(&factory_);
     voiceIc_ = nullptr;
+    confirm_target_.clear();
     cancelVoicePoll();
     if (state->voice) client_.voiceCancel();
     state->voice = false;
@@ -1324,6 +1386,7 @@ void LingxiEngine::startEditVoice(InputContext *ic) {
     state->voice_max_ms = 0;   // 时长徽标清零，等首个 poll 从 server 取回
     state->voice_elapsed_ms = 0;
     state->voice_last_s = -1;
+    confirm_target_.clear(); // 编辑窗页脚目标（新会话清零）
     updateVoicePanel(ic);
     ic->updateUserInterface(UserInterfaceComponent::StatusArea);
     armVoicePoll(120);
@@ -1420,20 +1483,16 @@ void LingxiEngine::updateVoicePanel(InputContext *ic) {
         label = "⚠ 语音输入失败：" + state->voice_error;
     } else if (state->voice_phase == "recording") {
         // 时长徽标插在提示括号前，形如「● 录音中… 0:12/1:00（…）」。
+        // 2026-12-22 流式转写显示对齐 win：录音态只留状态（话筒/波形/计时
+        // 的胶囊同款），preedit 不再拼实时转写文字（partial 仍随 poll 拉取，
+        // 供 processing 展示与胶囊打字机）。
         std::string sep = " " + voice_time_chip(state->voice_elapsed_ms, state->voice_max_ms);
-        // 有实时转写时 preedit 显示截断版（悬浮面板是完整版）；压平换行。
-        std::string p = state->voice_partial;
-        for (char &ch : p)
-            if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-        p = truncate_utf8(p, 40);
         const std::string hint = voiceStopHint(config_);
         if (state->voice_edit) {
             // P4 第二批: 语音编辑会话（F9）——录的是"改写指令"。
-            label = p.empty() ? "✎ 改写：说出怎么改…" + sep + hint
-                              : "✎ " + p + "…" + sep + hint;
+            label = "✎ 改写：说出怎么改…" + sep + hint;
         } else {
-            label = p.empty() ? "● 录音中…" + sep + hint
-                              : "● " + p + "…" + sep + hint;
+            label = "● 录音中…" + sep + hint;
         }
     } else if (state->voice_phase == "processing") {
         label = state->voice_edit ? "◌ 正在改写…（Esc 取消）" : "◌ 正在识别并整理…（Esc 取消）";
@@ -1449,6 +1508,19 @@ void LingxiEngine::updateVoicePanel(InputContext *ic) {
     panel.setClientPreedit(preedit);
     if (!ic->capabilityFlags().test(CapabilityFlag::Preedit)) {
         panel.setPreedit(preedit);
+    }
+    ic->updatePreedit();
+    ic->updateUserInterface(UserInterfaceComponent::InputPanel, true);
+}
+
+/// 编辑窗确认中：状态归助手窗（win 同款「弹编辑窗即收状态窗」），本端
+/// preedit 清空不占位。
+void LingxiEngine::clearVoicePreedit(InputContext *ic) {
+    auto &panel = ic->inputPanel();
+    panel.setCandidateList(nullptr);
+    panel.setClientPreedit(Text());
+    if (!ic->capabilityFlags().test(CapabilityFlag::Preedit)) {
+        panel.setPreedit(Text());
     }
     ic->updatePreedit();
     ic->updateUserInterface(UserInterfaceComponent::InputPanel, true);
@@ -1495,8 +1567,13 @@ void LingxiEngine::armVoicePoll(int ms) {
 void LingxiEngine::pollVoice(InputContext *ic) {
     auto *state = ic->propertyFor(&factory_);
     if (!state->voice) return;
-    auto r = client_.voicePoll();
+    // 编辑窗确认中随 poll 捎带焦点程序名（server 更新页脚目标，2026-12-22）。
+    const std::string focus =
+        state->voice_phase == "confirming" ? confirm_target_ : std::string();
+    auto r = client_.voicePoll(focus);
     if (!state->voice) return; // 请求期间被 Esc 取消
+    // 编辑窗开关随 poll 刷新（input.conf 热读，300ms 节流；reset 存活判定用）
+    state->voice_editor = r.editor_commit;
     if (!r.ok) {
         cancelVoicePoll();
         state->voice = false;
@@ -1507,6 +1584,13 @@ void LingxiEngine::pollVoice(InputContext *ic) {
         return;
     }
     if (r.state == "ready") {
+        // 编辑窗确认制：ready 可能来自助手 confirm——上屏目标是**确认时刻**
+        // 的前台（mostRecent，隐窗还焦点后的窗口），不是发起语音的旧 IC。
+        const bool from_confirm = state->voice_phase == "confirming";
+        if (from_confirm) {
+            if (auto *fic = instance_->mostRecentInputContext()) ic = fic;
+            confirm_target_.clear();
+        }
         voiceIc_ = nullptr; // 会话结束，轮询不再需要绑定 IC
         if (r.text.empty()) {
             cancelVoicePoll();
@@ -1548,6 +1632,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     }
     if (r.state == "error") {
         voiceIc_ = nullptr;
+        confirm_target_.clear();
         cancelVoicePoll();
         state->voice = false;
         state->voice_phase = "error";
@@ -1558,10 +1643,28 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     }
     if (r.state == "idle") {
         voiceIc_ = nullptr;
+        confirm_target_.clear();
         cancelVoicePoll();
         state->voice = false;
         state->voice_phase.clear();
         updatePanel(ic);
+        return;
+    }
+    if (r.state == "confirming") {
+        // 编辑窗确认制（2026-12-22，server 弹出助手窗后确认前）：状态归
+        // 助手窗——发起 IC 的 preedit 清空不占位（win 同款「弹编辑窗即收
+        // 状态窗」）；焦点程序名随下一拍 poll 捎给 server（页脚目标实时
+        // 更新；助手窗自身 IC 的 program 不算目标）。
+        state->voice_phase = "confirming";
+        state->voice_partial.clear();
+        state->voice_error.clear();
+        if (auto *fic = instance_->mostRecentInputContext()) {
+            const std::string &p = fic->program();
+            if (!p.empty() && p.find("lingxi-voice-editor") == std::string::npos)
+                confirm_target_ = p;
+        }
+        if (voiceIc_) clearVoicePreedit(voiceIc_);
+        armVoicePoll(120);
         return;
     }
     // recording/processing：更新阶段/实时转写文案，继续轮询；已讲整秒变化也刷
@@ -1619,10 +1722,12 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
     // 右 Alt 点按版实机易误触，2026-12-08 先改右 Alt 双击、同日主人再拍板
     // 改键 左 Ctrl（win 侧同款同窗；Alt 系在 win/Linux 高冲突，Ctrl 双击
     // 无单键应用语义）。判定三层：干净按下记账（期间其他按键作废，Ctrl
-    // 组合用户不受影响）→ 单独抬起=一次干净点按 → 500ms 窗内第二次干净
-    // 点按才开录；录音/识别中单击仍走 toggleVoice（停/取，11-04 老口径）。
-    // 仅在真正触发语音（第二击开录 / 录音识别中单击停取）时吞掉抬起事件，
-    // 防应用响应裸 Ctrl 双击；首击记账则放行抬起，保证单按左 Ctrl 成对不卡键。
+    // 组合用户不受影响）→ 单独抬起=一次干净点按 → 窗宽内第二次干净点按
+    // 才开录（窗宽=input.conf「语音双击毫秒」，2026-12-22 两端对齐，缺省
+    // 500，0=禁开录）。录音中单击走 toggleVoice（停；识别/确认中不取消，
+    // 2026-12-21 定案）。仅在真正触发语音（第二击开录 / 录音中单击停）时
+    // 吞掉抬起事件，防应用响应裸 Ctrl 双击；首击记账则放行抬起，保证单按
+    // 左 Ctrl 成对不卡键。
     if (sym == FcitxKey_Control_L && config_.voiceCtrlDouble.value()) {
         if (event.isRelease()) {
             const bool tap = state->ctrlArmed;
@@ -1633,8 +1738,8 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
                     toggleVoice(ic);
                     state->ctrl_last_tap_ms = 0;
                     event.filterAndAccept();
-                } else if (state->ctrl_last_tap_ms &&
-                           now - state->ctrl_last_tap_ms <= 500) {
+                } else if (voice_dbl_ms_ > 0 && state->ctrl_last_tap_ms &&
+                           now - state->ctrl_last_tap_ms <= voice_dbl_ms_) {
                     state->ctrl_last_tap_ms = 0;
                     toggleVoice(ic);
                     event.filterAndAccept();
@@ -1673,11 +1778,12 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
 
     // P4 第二批 语音编辑: F9 用语音改写上一段上屏（F9 曾是 V1 语音键，
     // V1.3 起 Alt+Space/右 Alt 接管后闲置，语义同族）。语音会话中 F9 与
-    // 语音触发键同效（录音中→结束；识别中→取消）。
+    // 语音触发键同效（录音中→结束；识别/确认中→忽略，12-21 定案不取消）。
     if (sym == FcitxKey_F9 && config_.voiceEditF9.value() && !event.isRelease() &&
         !key.states().test(KeyState::Repeat)) {
         if (state->voice) {
-            toggleVoice(ic);
+            if (state->voice_phase == "recording") toggleVoice(ic);
+            // processing/confirming：忽略（同触发键，取消走 Esc/编辑窗）
         } else {
             startEditVoice(ic);
         }
@@ -1685,14 +1791,20 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
         return;
     }
 
-    // 语音录音/识别期间：Esc 取消；其余普通键吞掉（避免误输入），
-    // Ctrl/Alt/Super 组合键放行给应用（不抢系统/浏览器快捷键）。
+    // 语音会话键位（2026-12-22 对齐 win 12-21 定案）：
+    // - recording：Esc 取消；其余普通键吞掉（防误输入）；Ctrl/Alt/Super
+    //   组合键放行给应用（不抢系统/浏览器快捷键）；
+    // - processing：Esc 取消；其余普通键**放行**（静音自动停后 processing
+    //   是说话间隙常态，吞键=下句输入整段消失）；
+    // - confirming：全部放行（取消/确认归编辑窗，Esc 是编辑窗的键）。
     if (state->voice) {
+        if (state->voice_phase == "confirming") return;
         if (!event.isRelease() && sym == FcitxKey_Escape) {
             cancelVoice(ic);
             event.filterAndAccept();
             return;
         }
+        if (state->voice_phase != "recording") return; // processing 放行
         if (key.states().testAny(
                 KeyStates(KeyState::Ctrl) | KeyState::Alt | KeyState::Super)) {
             return;
@@ -2219,12 +2331,27 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
 
 void LingxiEngine::reset(const InputMethodEntry &, InputContextEvent &event) {
     auto *state = event.inputContext()->propertyFor(&factory_);
-    // 失焦/切走：结束 server 侧录音并丢弃在途识别，避免把结果上屏到别的窗口。
-    if (state->voice) client_.voiceCancel();
-    cancelVoicePoll();
-    state->voice = false;
-    state->voice_phase.clear();
-    state->voice_error.clear();
+    // 失焦/切走（2026-12-22 编辑窗确认制改版，对齐 win 12-21 定案）：
+    // - recording：取消会话（原口径——结果不落错窗）；
+    // - processing + 编辑窗关：取消（直投路径无确认环节，防错窗上屏）；
+    // - processing + 编辑窗开 / confirming：会话存活——静音自动停后切窗是
+    //   说话间隙常态，ready 转 confirming 弹编辑窗，确认时刻的前台才是
+    //   归宿（正是确认制要解决的丢字场景；编辑窗弹窗夺焦本身也走这里）。
+    //   只作废本地组合，不动语音状态与轮询链（voiceIc_ 绑定发起 IC 继续
+    //   打到 server）。
+    const bool keep_voice =
+        state->voice && state->voice_phase != "recording" &&
+        (state->voice_phase == "confirming" || state->voice_editor);
+    if (state->voice && !keep_voice) {
+        client_.voiceCancel();
+        state->voice = false;
+        state->voice_edit = false;
+    }
+    if (!keep_voice) {
+        cancelVoicePoll();
+        state->voice_phase.clear();
+        state->voice_error.clear();
+    }
     clearPicks(state); // A12: 失焦/重置连已选段一并作废
     state->buffer.clear();
     state->buf_pos = 0;

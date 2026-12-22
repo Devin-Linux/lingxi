@@ -47,6 +47,9 @@ struct VoiceStatus {
     /// 语音多行提交开关（input.conf「语音多行提交」，经 voice_poll 下发）——
     /// pollVoice/applyVoiceEdit 据此选择分行提交或压平。缺字段 = 旧 server = 关。
     bool multiline_commit = false;
+    /// 编辑窗确认制开关（input.conf「语音编辑窗」，经 voice_poll 下发）——
+    /// reset 失焦存活判定用（开=processing/confirming 切窗存活）。缺字段 = 关。
+    bool editor_commit = false;
 };
 
 /// §3.4 握手结果：server 健康状态（版本/词典规模）。
@@ -115,7 +118,9 @@ public:
     /// 语音编辑；mode/target 为空即普通听写。
     VoiceStatus voiceStart(const std::string &mode = "", const std::string &target = "");
     VoiceStatus voiceStop();
-    VoiceStatus voicePoll();
+    /// 2026-12-22 编辑窗确认制：Confirming 态随 poll 捎带焦点程序名（页脚
+    /// 目标）；空串 = 旧版请求体（{"op":"voice_poll"}）。
+    VoiceStatus voicePoll(const std::string &focusTarget = "");
     VoiceStatus voiceCancel();
 
     /// §3.4 握手探测：只探测**已建立**的连接，不触发拉起/重连——健康检查

@@ -310,7 +310,8 @@ gdbus call --session --dest org.fcitx.Fcitx5 --object-path /controller \
 # 6. A9 重排（:8080 在线时）：打词后偏好词提升到候选第 2 位（静默无标记，
 #    看第 2 位是否换词；面板自 2026-11-29 起不再显示 AI↑ 标记）
 # 7. 学习：选词后 lingxi-server learn-status 条目 +1；重启 server 仍生效
-# 8. 语音（已安装）：左 Ctrl 双击 → 说话 → 单击左 Ctrl → 整理后直接上屏；Esc 可取消
+# 8. 语音（已安装）：左 Ctrl 双击 → 说话 →（静音 2s 自动停或单击左 Ctrl 结束）
+#    → 编辑窗改字 → Enter 上屏到当前前台；Esc 取消（「语音编辑窗 = 0」退回直接上屏）
 bash scripts/install-voice.sh --check   # 应显示“设备: cuda / 自检通过”
 nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader   # 现役 4B+whisper 整卡约 3.5GiB（35B 回滚形态约 12.4–13.4GiB）
 ```

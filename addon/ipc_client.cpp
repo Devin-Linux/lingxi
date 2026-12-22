@@ -345,6 +345,7 @@ VoiceStatus IpcClient::voiceRequest(const std::string &action) {
     out.elapsed_ms = r.elapsed_ms;
     out.max_ms = r.max_ms;
     out.multiline_commit = r.multiline_commit;
+    out.editor_commit = r.editor_commit;
     return out;
 }
 
@@ -379,10 +380,47 @@ VoiceStatus IpcClient::voiceStart(const std::string &mode, const std::string &ta
     out.elapsed_ms = r.elapsed_ms;
     out.max_ms = r.max_ms;
     out.multiline_commit = r.multiline_commit;
+    out.editor_commit = r.editor_commit;
     return out;
 }
 VoiceStatus IpcClient::voiceStop() { return voiceRequest("stop"); }
-VoiceStatus IpcClient::voicePoll() { return voiceRequest("poll"); }
+
+VoiceStatus IpcClient::voicePoll(const std::string &focusTarget) {
+    // 2026-12-22 编辑窗确认制：Confirming 态随 poll 捎带焦点程序名（页脚
+    // 目标显示用），其余调用不带 target 字段——请求体逐字节同旧版。
+    if (focusTarget.empty()) return voiceRequest("poll");
+    VoiceStatus out;
+    std::string resp;
+    bool sent = false;
+    for (int attempt = 0; attempt < 2 && !sent; attempt++) {
+        if (!ensureConnected()) {
+            out.error = "引擎未连接";
+            return out;
+        }
+        sent = request(lxjson::make_voice_poll_target(focusTarget), resp);
+    }
+    if (!sent) {
+        out.error = "语音请求失败";
+        return out;
+    }
+    lxjson::VoiceResult r;
+    if (!lxjson::parse_voice(resp, r)) {
+        out.error = "语音响应解析失败";
+        return out;
+    }
+    out.ok = r.ok;
+    out.state = std::move(r.state);
+    out.text = std::move(r.text);
+    out.raw = std::move(r.raw);
+    out.partial = std::move(r.partial);
+    out.error = std::move(r.error);
+    out.elapsed_ms = r.elapsed_ms;
+    out.max_ms = r.max_ms;
+    out.multiline_commit = r.multiline_commit;
+    out.editor_commit = r.editor_commit;
+    return out;
+}
+
 VoiceStatus IpcClient::voiceCancel() { return voiceRequest("cancel"); }
 
 } // namespace lingxi

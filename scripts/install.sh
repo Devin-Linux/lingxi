@@ -50,6 +50,9 @@ install -Dm755 target/release/lingxi-server "$PREFIX/bin/lingxi-server"
 rm -f "$PREFIX/bin/lingxi"
 # 打字数据双机同步入口（脚本随仓库更新；sync-win.ps1/.cmd 首次合并时拷中转目录）
 ln -sf "$ROOT/scripts/sync-typing-data.sh" "$PREFIX/bin/lingxi-sync"
+# 语音上屏编辑窗助手（2026-12-22 编辑窗确认制；server 按名字 PATH 查找拉起，
+# 缺失时自动回退直投。text-input stdin 管道传入，不落盘）
+install -Dm755 "$ROOT/scripts/voice-editor.py" "$PREFIX/bin/lingxi-voice-editor"
 
 echo "[3/5] 构建并安装 fcitx5 addon"
 if [ ! -f addon/build/CMakeCache.txt ]; then

@@ -92,11 +92,22 @@
   V 态边界四小项/lxjson 深度闸）+ E2E 学习列断言随新规范键口径适配；
   同日晚 win 同步轮：ff 吸收 win 修复轮（#31 定时器互踩 + #30①③④ engine
   三小项 + #29 PIME DLL 补丁源），两机同源 a29db22，core +3。
-- 测试基线：`cargo test` 217 全绿（core 81 + M1 集成 1 + server lib 130 + bin 4 +
-  ipc 集成 1，2026-12-22 合并轮实跑；server +3=win 12-21 语音修复轮新例）；
+  2026-12-22：**A28 语音方案对齐轮（主人逐项拍板）**——停止/取消语义销案
+  （识别/整理/确认中单击不取消）、静音自动停两端现役 2000（「语音静音停
+  毫秒」）、录音态只留状态、**上屏=编辑窗确认制**（server Confirming + GTK3
+  助手 lingxi-voice-editor，stdin 传文本；「语音编辑窗 = 0」直投）、双击窗
+  「语音双击毫秒」两端可调、「语音本地识别」开关（详见 FEATURES A28）。
+- 测试基线：`cargo test` 223 全绿（core 81 + M1 集成 1 + server lib 136 + bin 4 +
+  ipc 集成 1，2026-12-22 A28 语音对齐轮实跑；server +6=静音停/编辑窗/本地识别
+  conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
   win-gnu 205（core 80 + M1 1 + server lib 119 + bin 4 + ipc 1，2026-12-21
-  语音修复轮实跑；server +3=幻觉覆盖率/配对引号/尾静音裁剪）；`ctest` 2/2；
-  E2E 159 项全绿（2026-12-22 合并轮换版复跑 159/159；历史构成：12-08 合并轮左 Ctrl
+  语音修复轮实跑；server 共享源码 A28 新增 Confirming/voice_confirm，win
+  下次同步轮吸收）；`ctest` 2/2（+lxjson editor 字段/poll target 请求体）；
+  E2E 168 项（2026-12-22 A28 轮实跑 +9=编辑窗专项组 7〔confirm 桩/Esc
+  取消/崩溃报错/缺失直投/单击不取消/confirming 中间态/静音自动停〕+录音态
+  只留状态改断言；编辑窗/静音等 167 项连跑全绿；逐键 preedit 计时敏感项
+  贴线抖动=在案已知噪声，server 实测 shijian p50 6.25ms 与历史同型；
+  历史构成：12-08 合并轮左 Ctrl
   双击适配 +2 → 12-09 收尾轮、win 修复轮吸收轮复跑全过 → 12-16 A18/A19 实机修键驱回归 +5
   → 12-10 A25 VoiceHotkey +1；C1 7/7；
   语音假录音竞态/直连延迟/逐键往返项轮次间漂移=已知噪声）。状态文件全程 /tmp 隔离，

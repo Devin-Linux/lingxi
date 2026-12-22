@@ -324,6 +324,8 @@ def restart_server(extra_env=None, log_path="/tmp/lingxi-e2e-server.log", isolat
               "LINGXI_VOICE_ASR_TIMEOUT_MS", "LINGXI_VOICE_MIN_MS",
               "LINGXI_VOICE_MAX_MS", "LINGXI_VOICE_DISABLED",
               "LINGXI_VOICE_PARTIAL_MS",
+              "LINGXI_VOICE_SILENCE_STOP_MS",  # 12-22 静音停档位 env（显式段专用）
+              "LINGXI_VOICE_EDITOR",  # 12-22 编辑窗助手（编辑窗专项段专用）
               "LINGXI_OVERRIDES",
               "LINGXI_INPUT_CONF",
               "XDG_STATE_HOME"):  # 2026-11-22 语音多行提交轮补洗（N1 纪律：
@@ -350,8 +352,15 @@ def restart_server(extra_env=None, log_path="/tmp/lingxi-e2e-server.log", isolat
         env.setdefault("LINGXI_VOICE_LLM_CHAIN", "/tmp/lingxi-e2e-no-chain.conf")
         # 云端 ASR 链同理隔离（不碰真实 cloud-asr.conf）
         env.setdefault("LINGXI_VOICE_ASR_CLOUD", "/tmp/lingxi-e2e-no-asr-chain.conf")
-        # input.conf 同理隔离（不读主人真实配置；多行开关专项段经 extra_env 显式传入）
-        env.setdefault("LINGXI_INPUT_CONF", "/tmp/lingxi-e2e-no-input.conf")
+        # input.conf 同理隔离（不读主人真实配置；多行开关专项段经 extra_env
+        # 显式传入）。基线显式写「语音编辑窗 = 0」：编辑窗确认制（2026-12-22）
+        # 缺省开会把语音段推进 Confirming 等助手确认——既有直投断言段全部
+        # 走关态；编辑窗专项段另行显式开（见 [语音编辑窗] 组）。
+        _e2e_no_input = "/tmp/lingxi-e2e-no-input.conf"
+        with open(_e2e_no_input, "w", encoding="utf-8") as _f:
+            _f.write("# E2E 基线：编辑窗确认制关（直投），其余全缺省\n"
+                     "语音编辑窗 = 0\n")
+        env.setdefault("LINGXI_INPUT_CONF", _e2e_no_input)
         # A18 overrides 同理隔离（override_boost 写盘落点跟随此 env——置顶
         # 测试写 /tmp 文件，不碰主人真实 ~/.local/share/lingxi/overrides.dict.yaml）
         env.setdefault("LINGXI_OVERRIDES", "/tmp/lingxi-e2e-overrides.dict.yaml")
@@ -983,7 +992,7 @@ def main():
     print("[A19 二轮] 组合态分号联想键")
     assoc_conf = "/tmp/lingxi-e2e-assoc-on.conf"
     with open(assoc_conf, "w", encoding="utf-8") as f:
-        f.write("# E2E 专项：句尾联想开\n句尾联想 = 1\n")
+        f.write("# E2E 专项：句尾联想开\n句尾联想 = 1\n语音编辑窗 = 0\n")
     restart_server(extra_env={
         "LINGXI_LLM_URL": LLM_URL,
         "LINGXI_LEARNED_PATH": E2E_LEARNED,
@@ -1517,7 +1526,7 @@ def main():
         # 联想词库门槛拨 1 万（七轮实机验证过的档位）：A22 的假 LLM 挑词
         # 前提是池里有词库层礼物/蛋糕——缺省 5 万门槛会拦掉它们，只剩个人
         # 快乐就无法断言「筛选改序」。
-        f.write("句尾联想 = 1\n联想筛选 = 1\n联想词库门槛 = 10000\n")
+        f.write("句尾联想 = 1\n联想筛选 = 1\n联想词库门槛 = 10000\n语音编辑窗 = 0\n")
     fake22 = FakeAssocFilter('["礼物", "蛋糕"]')
     fake22.start()
     while not hasattr(fake22, "port"):
@@ -2050,18 +2059,20 @@ def main():
     check("语音: voice_poll 带最长录音时长 max_ms",
           (vp.get("max_ms") or 0) > 0,
           f"max_ms={vp.get('max_ms')}")
-    got_partial_preedit = False
+    # 2026-12-22 流式转写显示对齐 win：录音态只留状态——preedit 不再拼实时
+    # 转写文字（partial 仍随 poll 下发，processing/胶囊展示用）
+    no_partial_preedit = True
     pre2_last = "无"
-    for _ in range(15):  # 等 addon 120ms 轮询把 partial 拼进 preedit
+    for _ in range(15):
         e.pump(0.2)
         pre2 = e.ic_texts("UpdatePreeditText") + e.kp_texts("UpdatePreeditText")
         if pre2:
             pre2_last = pre2[-1][:60]
         if any("嗯那个" in p for p in pre2):
-            got_partial_preedit = True
+            no_partial_preedit = False
             break
-    check("语音: preedit 实时显示流式转写（addon 拼装）",
-          got_partial_preedit,
+    check("语音: 录音态 preedit 只留状态不拼流式转写（12-22 对齐 win）",
+          no_partial_preedit and any("录音中" in p for p in (pre2 or [])),
           f"preedit={pre2_last}")
     check("语音: preedit 显示时长徽标（已讲/上限，如 0:02/3:00）",
           any(re.search(r"0:\d\d/3:00", p) for p in pre2),
@@ -2184,7 +2195,7 @@ def main():
     vml.start()
     ml_off_conf = "/tmp/lingxi-e2e-multiline-off.conf"
     with open(ml_off_conf, "w", encoding="utf-8") as f:
-        f.write("# E2E: 显式关闭多行提交\n语音多行提交 = 0\n")
+        f.write("# E2E: 显式关闭多行提交\n语音多行提交 = 0\n语音编辑窗 = 0\n")
     restart_server({
         "LINGXI_INPUT_CONF": ml_off_conf,
         "LINGXI_VOICE_RECORD_CMD": "python3 -c 'import sys,time\n"
@@ -2220,7 +2231,7 @@ def main():
     print("[语音] 多行摊开提交（缺省开，40ms/段独立成帧）")
     ml_conf = "/tmp/lingxi-e2e-multiline-on.conf"
     with open(ml_conf, "w", encoding="utf-8") as f:
-        f.write("# E2E: 语音多行提交开\n语音多行提交 = 1\n")
+        f.write("# E2E: 语音多行提交开\n语音多行提交 = 1\n语音编辑窗 = 0\n")
     restart_server({
         "LINGXI_INPUT_CONF": ml_conf,
         "LINGXI_VOICE_RECORD_CMD": "python3 -c 'import sys,time\n"
@@ -2359,7 +2370,7 @@ def main():
     d23.start()
     d23_conf = "/tmp/lingxi-e2e-deep-voice.conf"
     with open(d23_conf, "w", encoding="utf-8") as f:
-        f.write("语音整理深度 = 自动\n语音深整阈值 = 40\n")
+        f.write("语音整理深度 = 自动\n语音深整阈值 = 40\n语音编辑窗 = 0\n")
 
     def voice_round23(asr_url, llm, expect_commit, tag, want_deep_body):
         restart_server(extra_env={
@@ -2882,6 +2893,220 @@ def main():
           and any("没有可改写" in p for p in pre2),
           f"state={sock_voice('voice_poll').get('state')}"
           f" preedit={pre2[-1][:40] if pre2 else '无'}")
+
+    # ---- 2026-12-22 编辑窗确认制（Linux 对齐 win 12-21 定案）----
+    # 识别整理完成后 server 自动转 Confirming 弹助手窗（stub 桩代窗）：
+    # 改字确认→上屏编辑版 / Esc→取消 / 助手崩溃→明示错误 / 助手缺失→直投
+    # 降级。桩走同一 socket 发 voice_confirm/voice_cancel，文本经 stdin 传
+    # 入（生产形态即 stdin 管道，不落盘不进 argv）。
+    print("[语音编辑窗] Confirming 确认制：弹窗→改字确认上屏 / Esc 取消 / 崩溃报错 / 缺失直投降级")
+    e.pump(0.6)  # 等 500ms 双击窗过期
+
+    ed_conf = "/tmp/lingxi-e2e-editor-on.conf"
+    with open(ed_conf, "w", encoding="utf-8") as f:
+        f.write("# E2E: 编辑窗确认制开\n语音编辑窗 = 1\n语音多行提交 = 0\n")
+    ed_asr = FakeWhisper()
+    ed_asr.start()
+    while not hasattr(ed_asr, "port"):
+        time.sleep(0.05)
+
+    ed_dir = "/tmp/lingxi-e2e-edstubs"
+    os.makedirs(ed_dir, exist_ok=True)
+
+    def _ed_stub(name, py):
+        p = os.path.join(ed_dir, name)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(py)
+        os.chmod(p, 0o755)  # server spawn 走 execvp，无执行位=启动失败直投
+        return p
+
+    def _ed_stub_common():
+        # 公共头：读 stdin 全文 + 连隔离 socket（XDG_RUNTIME_DIR 继承自 server
+        # 环境，与 E2E 同一 $XDG_RUNTIME_DIR）
+        return (
+            "#!/usr/bin/env python3\n"
+            "import sys, socket, os, json, time\n"
+            "text = sys.stdin.buffer.read().decode('utf-8', 'replace')\n"
+            "sock = os.path.join(os.environ['XDG_RUNTIME_DIR'], 'lingxi.sock')\n"
+            "def send(payload):\n"
+            "    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+            "    s.settimeout(5)\n"
+            "    s.connect(sock)\n"
+            "    s.sendall((json.dumps(payload) + chr(10)).encode('utf-8'))\n"
+            "    try:\n"
+            "        s.recv(256)\n"
+            "    except OSError:\n"
+            "        pass\n"
+            "    s.close()\n"
+        )
+
+    confirm_stub = _ed_stub("confirm.py", _ed_stub_common() +
+        "time.sleep(0.8)  # 留出 asserting confirming 的窗口\n"
+        "send({'op': 'voice_confirm', 'text': text + '【已确认】'})\n")
+    cancel_stub = _ed_stub("cancel.py", _ed_stub_common() +
+        "send({'op': 'voice_cancel'})\n")
+    crash_stub = _ed_stub("crash.py", "#!/bin/sh\nexit 0\n")
+
+    ed_rec = "python3 -c 'import sys,time\n" \
+             "for _ in range(10):\n" \
+             "    sys.stdout.buffer.write(b\"\\x00\\x10\"*1600);sys.stdout.buffer.flush();time.sleep(0.05)\n" \
+             "time.sleep(30)'"
+
+    def _ed_restart(stub):
+        restart_server({
+            "LINGXI_INPUT_CONF": ed_conf,
+            "LINGXI_VOICE_RECORD_CMD": ed_rec,
+            "LINGXI_VOICE_ASR_SERVER_URL": f"http://127.0.0.1:{ed_asr.port}",
+            "LINGXI_VOICE_LLM_DISABLED": "1",
+            "LINGXI_VOICE_ASR_TIMEOUT_MS": "3000",
+            "LINGXI_VOICE_EDITOR": stub,
+        })
+
+    def _ed_record():
+        e.pump(0.5)
+        e.ic_events.clear()
+        e.key("a"); e.pump(0.2); e.key("Escape"); e.pump(0.2)  # addon 重连热身
+        # 左 Ctrl 双击开录（A24 键驱）→ 录 0.4s → 单击结束
+        e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE); e.pump(0.08)
+        e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE); e.pump(0.4)
+        e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE); e.pump(0.3)
+        # 静音自动停（conf 缺省 2000ms）不会截胡：桩 PCM 恒幅非零、永不静音
+
+    def _ed_wait_state(states, tries=100):
+        for _ in range(tries):
+            e.pump(0.1)
+            st = sock_voice("voice_poll").get("state")
+            if st in states:
+                return st
+        return st
+
+    # ① 改字确认：Confirming 态在屏（可断言中间态）→ 桩回传编辑版 → 上屏
+    _ed_restart(confirm_stub)
+    _ed_record()
+    st_mid = _ed_wait_state({"confirming", "ready", "error"})
+    check("编辑窗: 识别完成转 Confirming 等确认（不上屏不归零）",
+          st_mid in ("confirming", "ready"),
+          f"state={st_mid}")
+    ed_commit = None
+    for _ in range(100):
+        e.pump(0.1)
+        cs = e.commits()
+        if cs:
+            ed_commit = cs[-1]
+            break
+    check("编辑窗: 助手确认回传编辑版上屏（Enter 语义）",
+          ed_commit == "嗯那个我们明天去公园吧【已确认】",
+          f"commit={ed_commit!r}")
+    check("编辑窗: 交付后 server 归 idle",
+          sock_voice("voice_poll").get("state") == "idle")
+
+    # ② Esc 取消（助手发 voice_cancel）：无静默上屏路径，会话归 idle
+    _ed_restart(cancel_stub)
+    _ed_record()
+    ed_commit = None
+    for _ in range(100):
+        e.pump(0.1)
+        cs = e.commits()
+        if cs:
+            ed_commit = cs[-1]
+            break
+    check("编辑窗: 助手取消（voice_cancel）→ 不上屏",
+          ed_commit is None, f"commit={ed_commit!r}")
+    check("编辑窗: 取消后 server 归 idle",
+          sock_voice("voice_poll").get("state") == "idle")
+
+    # ③ 助手崩溃（Confirming 中进程消失）：明示错误，无静默丢失。server 的
+    # Error 态会被 addon 120ms 轮询取走归 idle——改看 addon 错误 preedit
+    # （「⚠ … 编辑窗已关闭」驻留 2.5s），server 态快照只是佐证
+    _ed_restart(crash_stub)
+    _ed_record()
+    crash_pre = []
+    for _ in range(60):
+        e.pump(0.1)
+        crash_pre = e.ic_texts("UpdatePreeditText") + e.kp_texts("UpdatePreeditText")
+        if any("编辑窗已关闭" in p for p in crash_pre):
+            break
+    check("编辑窗: 助手崩溃 → 明示错误不上屏（无静默丢弃路径）",
+          any("编辑窗已关闭" in p for p in crash_pre) and not e.commits(),
+          f"preedit={crash_pre[-1][:40] if crash_pre else '无'} "
+          f"commits={e.commits()}")
+
+    # ④ 助手缺失：worker 回退 Ready 直投（原文本），addon 无感
+    _ed_restart("/nonexistent/lingxi-voice-editor-stub")
+    _ed_record()
+    ed_commit = None
+    for _ in range(100):
+        e.pump(0.1)
+        cs = e.commits()
+        if cs:
+            ed_commit = cs[-1]
+            break
+    check("编辑窗: 助手缺失 → 直投降级原文本上屏（win 同款降级）",
+          ed_commit == "嗯那个我们明天去公园吧", f"commit={ed_commit!r}")
+
+    # ⑤ processing/确认中单击 Ctrl 不再取消（12-21 定案）：误碰不丢整段，
+    # 结果照常走完确认链上屏（confirm 桩的 0.8s 窗口给确定性时序）
+    _ed_restart(confirm_stub)
+    _ed_record()
+    st_mid = _ed_wait_state({"confirming", "ready"})
+    # 识别/确认中再单击 Ctrl：不取消（老口径=取消会丢整段）；confirming 态
+    # addon 触发键互斥忽略
+    e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE); e.pump(0.3)
+    st_after = sock_voice("voice_poll").get("state")
+    ed_commit = None
+    for _ in range(100):
+        e.pump(0.1)
+        cs = e.commits()
+        if cs:
+            ed_commit = cs[-1]
+            break
+    check("编辑窗: processing/确认中单击 Ctrl 不取消（12-21 定案），结果照常上屏",
+          st_mid in ("confirming", "ready")
+          and st_after in ("confirming", "ready")
+          and ed_commit == "嗯那个我们明天去公园吧【已确认】",
+          f"mid={st_mid} after={st_after} commit={ed_commit!r}")
+
+    ed_asr.stop()
+    os.remove(ed_conf)
+    restart_server()  # 回隔离缺省（语音编辑窗=0 基线）
+
+    # ⑥ 静音自动停缺省 2000ms（2026-12-22 两端对齐，conf 缺省档即生效）：
+    # 说 0.5s → 静音 2s 自动停 → 识别 → 直投上屏，全程不按结束键
+    print("[语音静音停] 缺省 2000ms——说完静音自动进识别")
+    silent_asr = FakeWhisper()
+    silent_asr.start()
+    while not hasattr(silent_asr, "port"):
+        time.sleep(0.05)
+    silent_rec = "python3 -c 'import sys,time\n" \
+                 "sys.stdout.buffer.write(b\"\\x00\\x10\"*8000);" \
+                 "sys.stdout.buffer.flush()\n" \
+                 "sys.stdout.buffer.write(b\"\\x00\\x00\"*96000);" \
+                 "sys.stdout.buffer.flush()\n" \
+                 "time.sleep(10)'"
+    restart_server({
+        "LINGXI_VOICE_RECORD_CMD": silent_rec,
+        "LINGXI_VOICE_ASR_SERVER_URL": f"http://127.0.0.1:{silent_asr.port}",
+        "LINGXI_VOICE_LLM_DISABLED": "1",
+        "LINGXI_VOICE_ASR_TIMEOUT_MS": "3000",
+    })
+    e.pump(0.5)
+    e.ic_events.clear()
+    e.key("a"); e.pump(0.2); e.key("Escape"); e.pump(0.2)
+    # 双击开录后不按任何键：0.5s 开口（武装 ≥150ms）+ 2s 静音 → 自动 stop
+    e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE); e.pump(0.08)
+    e.key("Control_L"); e.pump(0.05); e.key("Control_L", KEY_RELEASE)
+    silence_commit = None
+    for _ in range(150):  # 最多等 15s（0.5s 语音 + 2s 判停 + 识别 + 上屏）
+        e.pump(0.1)
+        cs = e.commits()
+        if cs:
+            silence_commit = cs[-1]
+            break
+    check("静音自动停: 缺省 2000ms——说完静音自动结束录音并上屏（不按结束键）",
+          silence_commit == "嗯那个我们明天去公园吧",
+          f"commit={silence_commit!r}")
+    silent_asr.stop()
+    restart_server()  # 回隔离缺省
 
     print("[M3 清理] 恢复默认配置 server（主人可继续正常使用）")
     # A25 e2e: 还原主人原 addon 配置（语音段临时改过 VoiceHotkey）

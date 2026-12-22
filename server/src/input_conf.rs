@@ -28,6 +28,17 @@
 //! # 此值不弹联想窗（个人对挖掘/学习照常，只拦弹窗）。缺省 2 = 单字
 //! # （的/了/是）不弹；写 1 = 恢复「任何词都弹」
 //! 联想最短词长 = 2
+//! # 语音静音停毫秒（2026-12-22 两端对齐，缺省 2000=win 同款）：说话之后
+//! # 的连续静音达此时长自动结束录音进入识别；0 = 关。env
+//! # LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先于本值
+//! 语音静音停毫秒 = 2000
+//! # 语音编辑窗（2026-12-22 Linux 对齐 win 12-21 编辑窗确认制，缺省开）：
+//! # 识别整理完成后弹可编辑窗，Enter=上屏到当时前台、Esc=取消；写 0 =
+//! # 退回直投（识别完直接上屏）。经 voice_poll 的 editor 字段下发 addon
+//! 语音编辑窗 = 1
+//! # 语音本地识别（2026-12-22，缺省开）：写 0 = 转写跳过本地 whisper
+//! # server 直走云端识别链（cloud-asr.conf），不用停 whisper-server 进程
+//! 语音本地识别 = 1
 //! ```
 //!
 //! 热重载：server 主流程在 Query 分发前调 `poll_global`（300ms 节流的
@@ -148,6 +159,40 @@ pub fn parse(text: &str) -> (InputCfg, Vec<String>) {
                     "联想最短词长不认识: {value}（≥1 的整数，缺省 2）"
                 )),
             },
+            // 2026-12-22 两端对齐：静音自动停档位（缺省 2000=win 同款；
+            // 0=关）。env LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先。
+            "语音静音停毫秒" | "voice_silence_stop_ms" => match value.parse::<u64>() {
+                Ok(n) => cfg.voice_silence_stop_ms = n,
+                _ => warnings.push(format!(
+                    "语音静音停毫秒不认识: {value}（非负整数毫秒，0=关，缺省 2000）"
+                )),
+            },
+            // 语音上屏编辑窗确认制（缺省开）：0 = 退回直投（识别完直接上屏）。
+            "语音编辑窗" | "voice_editor" => {
+                cfg.voice_editor = match value.to_lowercase().as_str() {
+                    "" | "1" | "true" | "on" | "开" => true,
+                    "0" | "false" | "off" | "关" => false,
+                    other => {
+                        warnings.push(format!(
+                            "语音编辑窗不认识: {other}（可选 1/0，缺省 1）"
+                        ));
+                        true
+                    }
+                };
+            }
+            // 本地 ASR 开关（缺省开）：0 = 转写跳过本地 whisper 直走云端链。
+            "语音本地识别" | "voice_local_asr" => {
+                cfg.voice_local_asr = match value.to_lowercase().as_str() {
+                    "" | "1" | "true" | "on" | "开" => true,
+                    "0" | "false" | "off" | "关" => false,
+                    other => {
+                        warnings.push(format!(
+                            "语音本地识别不认识: {other}（可选 1/0，缺省 1）"
+                        ));
+                        true
+                    }
+                };
+            }
             _ => {}
         }
     }
@@ -176,6 +221,11 @@ struct Watch {
     /// A23 语音整理深度/阈值（voice 清理臂读取；engine 不用它们）。
     voice_organize_depth: OrganizeDepth,
     voice_deep_min_chars: u32,
+    /// 2026-12-22 两端对齐三键（voice 臂读取；engine 不用它们）：
+    /// 静音自动停档位 / 编辑窗确认制 / 本地 ASR 开关。
+    voice_silence_stop_ms: u64,
+    voice_editor: bool,
+    voice_local_asr: bool,
 }
 
 /// LINGXI_INPUT_CONF 指定路径（双平台换机/测试用），未设走 default_path。
@@ -206,6 +256,9 @@ pub fn init(engine: &lingxi_core::Engine) {
         voice_multiline: cfg.voice_multiline,
         voice_organize_depth: cfg.voice_organize_depth,
         voice_deep_min_chars: cfg.voice_deep_min_chars,
+        voice_silence_stop_ms: cfg.voice_silence_stop_ms,
+        voice_editor: cfg.voice_editor,
+        voice_local_asr: cfg.voice_local_asr,
     })));
 }
 
@@ -235,6 +288,35 @@ pub fn voice_deep_min_chars() -> u32 {
         .unwrap_or(40)
 }
 
+/// 语音静音停档位（voice start 臂读取；env 显式设置优先由 voice.rs 处理；
+/// 未 init 的进程回缺省 2000=win 同款，0=关）。
+pub fn voice_silence_stop_ms() -> u64 {
+    WATCH
+        .get()
+        .and_then(|s| s.lock().ok())
+        .and_then(|g| g.as_ref().map(|w| w.voice_silence_stop_ms))
+        .unwrap_or(2_000)
+}
+
+/// 语音编辑窗确认制开关（voice_poll 臂经 Status.editor 下发 addon；未 init
+/// 恒 true=缺省开）。
+pub fn voice_editor() -> bool {
+    WATCH
+        .get()
+        .and_then(|s| s.lock().ok())
+        .and_then(|g| g.as_ref().map(|w| w.voice_editor))
+        .unwrap_or(true)
+}
+
+/// 本地 ASR 开关（voice 转写/启用门读取；未 init 恒 true=缺省开）。
+pub fn voice_local_asr() -> bool {
+    WATCH
+        .get()
+        .and_then(|s| s.lock().ok())
+        .and_then(|g| g.as_ref().map(|w| w.voice_local_asr))
+        .unwrap_or(true)
+}
+
 /// Query 臂每次调用：300ms 节流 stat，mtime 变了重读 + set_input。
 /// 未 init（WATCH 未装载或槽空）→ 空操作。
 pub fn poll_global(engine: &lingxi_core::Engine) {
@@ -255,6 +337,9 @@ pub fn poll_global(engine: &lingxi_core::Engine) {
         w.voice_multiline = cfg.voice_multiline;
         w.voice_organize_depth = cfg.voice_organize_depth;
         w.voice_deep_min_chars = cfg.voice_deep_min_chars;
+        w.voice_silence_stop_ms = cfg.voice_silence_stop_ms;
+        w.voice_editor = cfg.voice_editor;
+        w.voice_local_asr = cfg.voice_local_asr;
         eprintln!(
             "lingxi-server: input.conf 变更 → 方案 {}，模糊音 {}，语音多行提交 {}",
             cfg.scheme.zh_name(),
@@ -356,6 +441,34 @@ mod tests {
         let (cfg, w) = parse("联想最短词长 = 两\n");
         assert_eq!(cfg.assoc_min_popup_len, 2);
         assert_eq!(w.len(), 1);
+    }
+
+    #[test]
+    fn parses_voice_alignment_keys() {
+        // 2026-12-22 两端对齐三键：静音停毫秒（缺省 2000，0=关）、编辑窗
+        // （缺省开）、本地识别（缺省开）；坏值告警不致命（按缺省处理）
+        let (cfg, w) = parse("");
+        assert_eq!(cfg.voice_silence_stop_ms, 2_000);
+        assert!(cfg.voice_editor);
+        assert!(cfg.voice_local_asr);
+        assert_eq!(w.len(), 0);
+        let (cfg, w) = parse(
+            "语音静音停毫秒 = 0\n语音编辑窗 = 0\n语音本地识别 = 0\n",
+        );
+        assert_eq!(cfg.voice_silence_stop_ms, 0);
+        assert!(!cfg.voice_editor);
+        assert!(!cfg.voice_local_asr);
+        assert_eq!(w.len(), 0);
+        let (cfg, w) = parse("voice_silence_stop_ms = 1500\nvoice_editor = off\nvoice_local_asr = false\n");
+        assert_eq!(cfg.voice_silence_stop_ms, 1_500);
+        assert!(!cfg.voice_editor);
+        assert!(!cfg.voice_local_asr);
+        assert_eq!(w.len(), 0);
+        let (cfg, w) = parse("语音静音停毫秒 = 两秒\n语音编辑窗 = 也许\n语音本地识别 = x\n");
+        assert_eq!(cfg.voice_silence_stop_ms, 2_000);
+        assert!(cfg.voice_editor);
+        assert!(cfg.voice_local_asr);
+        assert_eq!(w.len(), 3);
     }
 
     #[test]

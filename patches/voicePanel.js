@@ -187,6 +187,8 @@ export class LingxiVoicePanel {
                 this._enterRecording(ev.partial ? ev.partial : '');
             else if (ev.phase === 'processing')
                 this._enterProcessing();
+            else if (ev.phase === 'confirming')
+                this._hide();  // 编辑窗确认制（2026-12-22）：弹编辑窗即收状态胶囊（win 同款）
             break;
         case 'level':
             if (this._state === 'recording')

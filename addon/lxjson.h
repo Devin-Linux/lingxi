@@ -42,6 +42,10 @@ std::string make_voice(const std::string &action);
 // mode/target 均空时退化为普通 voice_start。
 std::string make_voice_start(const std::string &mode, const std::string &target);
 
+// 2026-12-22 编辑窗确认制: {"op":"voice_poll","target":"焦点程序名"}——
+// Confirming 态页脚目标捎带（server 未知键跳过 → 旧 server 兼容）。
+std::string make_voice_poll_target(const std::string &focus_target);
+
 // query 响应:
 // {"ok":true,"candidates":[{"text":"...","comment":null|"...","partial":4}],
 //  "rerank":"off|pending|ready"}
@@ -115,6 +119,7 @@ struct VoiceResult {
     long elapsed_ms = 0;
     long max_ms = 0;  // 最长录音时长 ms（字段缺失时为 0）
     bool multiline_commit = false;  // 语音多行提交开关（input.conf；缺字段 = 旧 server = 关）
+    bool editor_commit = false;     // 编辑窗确认制开关（input.conf；缺字段 = 旧 server = 关）
 };
 bool parse_voice(const std::string &resp, VoiceResult &out);
 

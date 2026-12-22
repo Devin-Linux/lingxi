@@ -133,6 +133,18 @@ int main() {
     assert(!parse_voice("notjson", vr));
     assert(!parse_voice(R"({"state":"idle"})", vr)); // 缺 ok 应失败
 
+    // ---- 2026-12-22 编辑窗确认制 ----
+    // poll target 请求体（Confirming 态页脚目标捎带）
+    assert(make_voice_poll_target("org.gnome.TextEditor") ==
+           R"({"op":"voice_poll","target":"org.gnome.TextEditor"})");
+    // editor 开关字段解析（缺字段 = 旧 server = 关）
+    assert(parse_voice(
+        R"({"ok":true,"state":"confirming","text":"","editor":true,"multiline_commit":true})",
+        vr));
+    assert(vr.state == "confirming" && vr.editor_commit && vr.multiline_commit);
+    assert(parse_voice(R"({"ok":true,"state":"ready","text":"x"})", vr));
+    assert(!vr.editor_commit);
+
     // ---- §3.4 握手 health ----
     assert(make_health() == "{\"op\":\"health\"}");
     HealthResult hr;

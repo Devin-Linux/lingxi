@@ -14,7 +14,7 @@
 
 use crate::http;
 use serde_json::{json, Value};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -97,15 +97,22 @@ pub struct Config {
     /// P4 口述标点（LINGXI_VOICE_DICT_PUNCT=0 关闭，默认开）：整理后的最终文本
     /// 把"逗号/句号/换行"等口述词映射成符号（规则层，不过 LLM）。
     pub dict_punct: bool,
-    /// 静音自动停（LINGXI_VOICE_SILENCE_STOP_MS，**默认 0=关**）：说话之后的
-    /// 连续静音达到该毫秒数自动结束录音进入识别（说完即停，不必再按结束键）。
-    /// 只统计「开口之后」的静音——触发后先想再说不算（没开口就不会自动停）。
-    /// 2026-12-08 win 语音恢复（A24）随行新增，缺省关=Linux 行为零变化。
-    pub silence_stop_ms: u64,
+    /// 静音自动停（LINGXI_VOICE_SILENCE_STOP_MS，**env 显式设置才记**）：
+    /// 说话之后的连续静音达到该毫秒数自动结束录音进入识别（说完即停，
+    /// 不必再按结束键）。只统计「开口之后」的静音——触发后先想再说不算
+    /// （没开口就不会自动停）。2026-12-08 win 语音恢复（A24）随行新增，
+    /// 当时缺省关；2026-12-22 两端对齐改为：env 显式值 > input.conf
+    /// 「语音静音停毫秒」> 2000（win 同款缺省，None=env 未设走 conf 档位）。
+    pub silence_stop_ms: Option<u64>,
     /// 静音判定阈值（LINGXI_VOICE_SILENCE_RMS，默认 0.012，0..1 归一 RMS）：
     /// 低于视为静音。麦克风增益差异大，太小如 0.002 会被底噪顶住、太大
     /// 会把小声说话当静音，实机不对再调。
     pub silence_rms: f32,
+    /// 语音上屏编辑窗确认制（2026-12-22，input.conf「语音编辑窗」缺省开）：
+    /// 普通听写完成不直投，转 Confirming 弹助手窗。启动期定性（from_env 读
+    /// input_conf；改后重启 server 生效——测试可直写 false 隔离，进程级
+    /// env/OnceLock 全局态不适合热检查）。
+    pub editor_commit: bool,
 }
 
 impl Config {
@@ -130,10 +137,17 @@ impl Config {
         // 启用门（2026-11-15 随 CLI 兜底层退役重写）：语音可用 = 有本地常驻
         // whisper-server 或云端识别链，二者齐备其一即可——server 不在跑时
         // 转写自动落云端，不再要求本地二进制/模型存在。
+        // 2026-12-22「语音本地识别 = 0」视同没有本地服务（转写直走云端链；
+        // 运行时转写臂另有同名热检查，本门只在启动期定性）。
+        let asr_effective = if crate::input_conf::voice_local_asr() {
+            asr_server.clone()
+        } else {
+            None
+        };
         let cloud_asr_ok = crate::llm_chain::load_file(&asr_cloud_chain).is_some();
         let (enabled, reason) = if disabled_env {
             (false, Some("LINGXI_VOICE_DISABLED=1".to_string()))
-        } else if asr_server.is_none() && !cloud_asr_ok {
+        } else if asr_effective.is_none() && !cloud_asr_ok {
             (
                 false,
                 Some(
@@ -174,12 +188,15 @@ impl Config {
             dict_punct: std::env::var("LINGXI_VOICE_DICT_PUNCT")
                 .map(|v| v != "0")
                 .unwrap_or(true),
-            silence_stop_ms: env_u64("LINGXI_VOICE_SILENCE_STOP_MS", 0),
+            silence_stop_ms: std::env::var("LINGXI_VOICE_SILENCE_STOP_MS")
+                .ok()
+                .and_then(|v| v.parse().ok()),
             silence_rms: std::env::var("LINGXI_VOICE_SILENCE_RMS")
                 .ok()
                 .and_then(|v| v.parse::<f32>().ok())
                 .filter(|v| *v > 0.0)
                 .unwrap_or(0.012),
+            editor_commit: crate::input_conf::voice_editor(),
         }
     }
 }
@@ -288,6 +305,11 @@ pub enum Phase {
     Idle,
     Recording,
     Processing,
+    /// 编辑窗确认制（2026-12-22 Linux 对齐 win 12-21 定案）：识别整理完成、
+    /// 「语音编辑窗」开且非 F9 改写会话时不直投，转此态弹助手窗等确认。
+    /// voice_confirm（改后文本）→ Ready；voice_cancel → Idle；助手异常退出
+    /// → Error（「编辑窗已关闭，未上屏」，无静默丢弃路径）。
+    Confirming,
     Ready,
     Error,
 }
@@ -298,6 +320,7 @@ impl Phase {
             Phase::Idle => "idle",
             Phase::Recording => "recording",
             Phase::Processing => "processing",
+            Phase::Confirming => "confirming",
             Phase::Ready => "ready",
             Phase::Error => "error",
         }
@@ -322,6 +345,11 @@ pub struct Status {
     /// 语音多行提交开关（input.conf「语音多行提交」，2026-11-22，缺省开）：
     /// 开时 addon 摊开提交保留整理输出分行（40ms/段独立成帧），0 压平单行。
     pub multiline_commit: bool,
+    /// 编辑窗确认制开关（input.conf「语音编辑窗」，2026-12-22，缺省开）：
+    /// 随 poll 下发 addon——失焦/切窗时 addon 据此决定 processing 会话存活
+    /// （开=存活，ready 转 confirming 弹编辑窗）或取消（关=直投路径，防错
+    /// 窗上屏）。
+    pub editor_commit: bool,
     /// 录音中最新块 RMS 电平（0..1 归一 = rms/32768.0，与静音阈值同量纲）。
     /// win 候选窗浮标音量条消费（2026-12-20，参考 WowType 浮条）；Linux
     /// addon 不读此键，watch 面板仍走 level 事件流。
@@ -341,6 +369,10 @@ struct State {
     llm_used: bool,
     /// P4 第二批: 语音编辑模式待改写的原文（上一段上屏全文）；None = 普通语音。
     edit_target: Option<String>,
+    /// Confirming 态的页脚目标（addon 随 poll 捎带的焦点程序名；watch 事件
+    /// 下发助手窗实时显示「Enter 上屏 → …」）。Wayland 拿不到窗口标题，
+    /// 用程序名近似。
+    target: String,
 }
 
 impl Default for State {
@@ -356,6 +388,7 @@ impl Default for State {
             elapsed_ms: 0,
             llm_used: false,
             edit_target: None,
+            target: String::new(),
         }
     }
 }
@@ -363,6 +396,9 @@ impl Default for State {
 struct Inner {
     state: State,
     recorder: Option<Recorder>,
+    /// Confirming 态的编辑窗助手子进程（launch_editor 存入；confirm/cancel/
+    /// 异常退出看门狗消费）。cancel 会话时杀掉（窗口即关，丢弃未确认文本）。
+    confirm_child: Option<Child>,
     /// voice_watch 推送流的订阅者（GNOME 扩展悬浮面板等）；send 失败即剔除。
     watchers: Vec<(usize, mpsc::Sender<String>)>,
     watch_next_id: usize,
@@ -526,6 +562,11 @@ impl Shared {
             match inner.state.phase {
                 Phase::Recording => return Ok(()),
                 Phase::Processing => return Err("正在识别上一段语音，请稍候".to_string()),
+                // 编辑窗确认中不开新会话（win 同款互斥：单例编辑窗一份文本，
+                // 新会话会覆盖未确认草稿；addon 侧 confirming 亦忽略触发键）
+                Phase::Confirming => {
+                    return Err("编辑窗待确认（Enter 上屏 / Esc 取消）后再说下一段".to_string())
+                }
                 _ => {}
             }
             inner.state.generation
@@ -559,6 +600,7 @@ impl Shared {
         inner.state.raw.clear();
         inner.state.partial.clear();
         inner.state.error.clear();
+        inner.state.target.clear();
         inner.state.started = Some(Instant::now());
         inner.state.elapsed_ms = 0;
         inner.state.llm_used = false;
@@ -568,11 +610,18 @@ impl Shared {
         drop(inner);
         // A24 静音自动停：新会话清零活动跟踪（spoke/静音段都归零）。
         *self.vad.lock().unwrap() = VadTrack::default();
-        // 静音自动停看门狗（LINGXI_VOICE_SILENCE_STOP_MS>0 才启）：说话之后的
-        // 连续静音达到阈值自动 stop()，与最长录音看门狗同款互斥判活（generation）。
-        if self.cfg.silence_stop_ms > 0 {
+        // 静音自动停看门狗（档位 >0 才启）：说话之后的连续静音达到阈值自动
+        // stop()，与最长录音看门狗同款互斥判活（generation）。档位解析
+        // （2026-12-22 两端对齐）：env LINGXI_VOICE_SILENCE_STOP_MS 显式值 >
+        // input.conf「语音静音停毫秒」> 2000（win 同款；win 拉起注入 env 2000
+        // 不受影响，Linux 缺省 2000 现役化，0=关）。会话开始时现读 conf=改完
+        // 即生效，不用重启 server。
+        let stop_ms = self
+            .cfg
+            .silence_stop_ms
+            .unwrap_or_else(crate::input_conf::voice_silence_stop_ms);
+        if stop_ms > 0 {
             let shared = self.clone();
-            let stop_ms = self.cfg.silence_stop_ms;
             thread::Builder::new()
                 .name("lingxi-voice-silence".into())
                 .spawn(move || {
@@ -643,6 +692,10 @@ impl Shared {
             // 最长录音看门狗可能已自动结束/已出结果：再按热键当作“去取结果”，
             // 不报错，addon 下一步 poll 会拿到 ready/error。
             Phase::Processing | Phase::Ready | Phase::Error => return Ok(()),
+            // 确认中：结束键无意义（文本在编辑窗里，Enter/Esc 才是出路）
+            Phase::Confirming => {
+                return Err("编辑窗待确认（Enter 上屏 / Esc 取消）".to_string())
+            }
             Phase::Idle => return Err("当前没有在录音".to_string()),
         }
         let Some(recorder) = inner.recorder.take() else {
@@ -681,6 +734,42 @@ impl Shared {
                 inner.state.elapsed_ms = rec_ms;
                 match result {
                     Ok((text, raw, used_llm)) => {
+                        // 编辑窗确认制（2026-12-22）：普通听写 + cfg.editor_commit
+                        // （from_env 读 input.conf「语音编辑窗」，缺省开）→ 不直投，
+                        // 转 Confirming 弹助手窗；助手缺失/启动失败回退 Ready 直投
+                        // （addon 无感）。F9 改写会话不接编辑窗（原地替换依赖原
+                        // IC surrounding text，且失败即不动的语义与确认制正交）。
+                        if edit_target.is_none() && shared.cfg.editor_commit {
+                            inner.state.text = text.clone();
+                            inner.state.raw = raw.clone();
+                            inner.state.llm_used = used_llm;
+                            inner.state.error.clear();
+                            inner.state.partial.clear();
+                            inner.state.phase = Phase::Confirming;
+                            drop(inner);
+                            return match shared.launch_editor(&text, gen) {
+                                Ok(()) => {}
+                                Err(e) => {
+                                    eprintln!(
+                                        "lingxi-server: 语音编辑窗启动失败（{e}），回退直投"
+                                    );
+                                    let mut inner = shared.inner.lock().unwrap();
+                                    if inner.state.generation == gen
+                                        && inner.state.phase == Phase::Confirming
+                                    {
+                                        inner.state.phase = Phase::Ready;
+                                        drop(inner);
+                                        let ev = json!({
+                                            "type": "final",
+                                            "text": text,
+                                            "raw": raw,
+                                            "llm_used": used_llm,
+                                        });
+                                        shared.broadcast(&ev.to_string());
+                                    }
+                                }
+                            };
+                        }
                         inner.state.phase = Phase::Ready;
                         inner.state.text = text.clone();
                         inner.state.raw = raw.clone();
@@ -720,7 +809,7 @@ impl Shared {
     }
 
     fn cancel(&self) {
-        let (recorder, new_gen) = {
+        let (recorder, confirm_child, new_gen) = {
             let mut inner = self.inner.lock().unwrap();
             inner.state.generation = inner.state.generation.wrapping_add(1);
             let new_gen = inner.state.generation;
@@ -732,7 +821,12 @@ impl Shared {
             inner.state.elapsed_ms = 0;
             inner.state.llm_used = false;
             inner.state.edit_target = None;
-            (inner.recorder.take(), new_gen)
+            inner.state.target.clear();
+            (
+                inner.recorder.take(),
+                inner.confirm_child.take(),
+                new_gen,
+            )
         };
         self.abort_gen.store(new_gen, Ordering::Relaxed);
         if let Some(rec) = recorder {
@@ -745,10 +839,22 @@ impl Shared {
                     let _ = rec.finish();
                 });
         }
+        if let Some(mut child) = confirm_child {
+            // 编辑窗确认中取消（Esc/被接管）：杀助手=窗口即关、未确认文本
+            // 丢弃（显式取消语义）。后台收尸同上。
+            let _ = thread::Builder::new()
+                .name("lingxi-voice-edreap".into())
+                .spawn(move || {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                });
+        }
         self.broadcast(&json!({"type":"idle"}).to_string());
     }
 
-    fn poll(&self) -> Status {
+    /// poll（addon 120ms 轮询）。`focus` = addon 捎带的当前焦点程序名
+    /// （Confirming 态收下更新页脚目标，变化即广播 watch 事件；其余态忽略）。
+    fn poll_with_target(&self, focus: Option<&str>) -> Status {
         let mut inner = self.inner.lock().unwrap();
         let st = &mut inner.state;
         let mut out = Status {
@@ -757,11 +863,21 @@ impl Shared {
             llm_used: st.llm_used,
             edit: st.edit_target.is_some(),
             multiline_commit: crate::input_conf::voice_multiline(),
+            editor_commit: crate::input_conf::voice_editor(),
             ..Default::default()
         };
         out.partial = st.partial.clone();
         out.max_ms = self.cfg.max_record.as_millis() as u64;
         out.level_rms = *self.level.lock().unwrap();
+        // Confirming 态接收页脚目标更新（先记，放锁后广播，同 emit_idle 纪律）。
+        let mut target_dirty: Option<String> = None;
+        if let Some(t) = focus {
+            if st.phase == Phase::Confirming && st.target != t {
+                st.target.clear();
+                st.target.push_str(t);
+                target_dirty = Some(t.to_string());
+            }
+        }
         // Ready/Error 交付后归 Idle 要广播 idle；但 broadcast 自身要拿同一把锁，
         // 不能在持有 inner 时调用（同线程重入死锁）——先记标志，放锁后再广播。
         let mut emit_idle = false;
@@ -774,6 +890,7 @@ impl Shared {
                 st.phase = Phase::Idle;
                 st.llm_used = false;
                 st.edit_target = None; // 已交付，随会话结束（out.edit 已快照）
+                st.target.clear();
                 emit_idle = true;
             }
             Phase::Error => {
@@ -783,6 +900,7 @@ impl Shared {
                 out.partial.clear();
                 st.phase = Phase::Idle;
                 st.edit_target = None;
+                st.target.clear();
                 emit_idle = true;
             }
             Phase::Recording | Phase::Processing => {
@@ -790,15 +908,139 @@ impl Shared {
                     out.elapsed_ms = t0.elapsed().as_millis() as u64;
                 }
             }
+            // 确认中：不交付（文本等 voice_confirm 改后版本），addon 继续轮询
+            Phase::Confirming => {}
             Phase::Idle => {}
         }
         drop(inner);
+        if let Some(t) = target_dirty {
+            self.broadcast(
+                &json!({"type":"phase","phase":"confirming","target":t}).to_string(),
+            );
+        }
         if emit_idle {
             self.broadcast(&json!({"type":"idle"}).to_string());
         }
         out
     }
 
+    /// 兼容包装（测试与旧调用方）：不捎带焦点目标。
+    fn poll(&self) -> Status {
+        self.poll_with_target(None)
+    }
+
+    /// 编辑窗确认制：助手回传改后文本 → Ready（addon 轮询取走上屏）。
+    /// 空文本确认 = 取消（win 同款：空注入是假成功）。仅 Confirming 态有效。
+    fn confirm(self: &Arc<Self>, text: &str) -> Result<(), String> {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.state.phase != Phase::Confirming {
+            return Err("当前没有待确认的语音".to_string());
+        }
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            drop(inner);
+            self.cancel();
+            return Ok(());
+        }
+        inner.state.text = trimmed.to_string();
+        inner.state.phase = Phase::Ready;
+        Ok(())
+    }
+
+    /// 编辑窗助手进程解析：LINGXI_VOICE_EDITOR env（测试注入桩）> PATH 的
+    /// lingxi-voice-editor > 语音数据目录。缺失 = None（worker 回退 Ready
+    /// 直投，addon 无感——对齐 win「编辑窗缺席直注入」降级）。
+    fn editor_command() -> Option<PathBuf> {
+        if let Some(p) = std::env::var_os("LINGXI_VOICE_EDITOR") {
+            let p = PathBuf::from(p);
+            if !p.as_os_str().is_empty() {
+                return Some(p);
+            }
+        }
+        if let Some(p) = which("lingxi-voice-editor") {
+            return Some(p);
+        }
+        let p = voice_dir().join("lingxi-voice-editor");
+        p.is_file().then_some(p)
+    }
+
+    /// 拉起编辑窗助手（worker 的 Confirming 转入路径；会话代 gen 已随
+    /// Confirming 落定）。文本经 stdin 管道传入（不落盘、不进 argv）。
+    /// 成功 = Confirming 态在屏，广播 confirming 事件 + 助手退出看门狗。
+    fn launch_editor(self: &Arc<Self>, text: &str, gen: u64) -> Result<(), String> {
+        let prog = Self::editor_command()
+            .ok_or_else(|| "未找到语音编辑窗助手（lingxi-voice-editor）".to_string())?;
+        let mut child = Command::new(&prog)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("启动 {:?}: {e}", prog))?;
+        // stdin 写放独立线程：文本可能超管道缓冲，不能占调用线程；写完
+        // drop = EOF，助手读到全文再开窗。
+        if let Some(mut sin) = child.stdin.take() {
+            let text = text.to_string();
+            let _ = thread::Builder::new()
+                .name("lingxi-voice-edfeed".into())
+                .spawn(move || {
+                    let _ = sin.write_all(text.as_bytes());
+                });
+        }
+        let target = {
+            let mut inner = self.inner.lock().unwrap();
+            if inner.state.generation != gen || inner.state.phase != Phase::Confirming {
+                // 间隙被 cancel/接管：杀掉刚起的助手，按取消处理（不广播）
+                let mut c = child;
+                drop(inner);
+                let _ = thread::Builder::new()
+                    .name("lingxi-voice-edreap".into())
+                    .spawn(move || {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    });
+                return Ok(());
+            }
+            let t = inner.state.target.clone();
+            inner.confirm_child = Some(child);
+            t
+        };
+        self.broadcast(
+            &json!({"type":"phase","phase":"confirming","target":target}).to_string(),
+        );
+        // 助手异常退出看门狗：Confirming 中进程没了（崩溃/被杀，非 confirm/
+        // cancel 正常路径）→ 明示错误，不留静默丢失。正常 confirm/cancel 后
+        // 助手退出时本态已变，此处只清句柄。
+        let shared = self.clone();
+        let _ = thread::Builder::new()
+            .name("lingxi-voice-edwatch".into())
+            .spawn(move || loop {
+                thread::sleep(Duration::from_millis(200));
+                let done = {
+                    let mut inner = shared.inner.lock().unwrap();
+                    match inner.confirm_child.as_mut() {
+                        Some(c) => c.try_wait().ok().flatten(),
+                        None => return, // 已被 cancel 摘走
+                    }
+                };
+                if done.is_some() {
+                    let mut inner = shared.inner.lock().unwrap();
+                    inner.confirm_child = None;
+                    let live = inner.state.phase == Phase::Confirming
+                        && inner.state.generation == gen;
+                    if live {
+                        const MSG: &str = "语音编辑窗已关闭，未上屏";
+                        inner.state.phase = Phase::Error;
+                        inner.state.error = MSG.to_string();
+                        inner.state.text.clear();
+                        inner.state.raw.clear();
+                        drop(inner);
+                        shared.broadcast(&json!({"type":"error","error":MSG}).to_string());
+                    }
+                    return;
+                }
+            });
+        Ok(())
+    }
 }
 
 pub struct VoiceEngine {
@@ -844,6 +1086,7 @@ impl VoiceEngine {
                 inner: Mutex::new(Inner {
                     state: State::default(),
                     recorder: None,
+                    confirm_child: None,
                     watchers: Vec::new(),
                     watch_next_id: 0,
                 }),
@@ -879,6 +1122,16 @@ impl VoiceEngine {
         self.shared.cancel()
     }
 
+    /// 编辑窗确认制：助手回传改后文本（2026-12-22）。
+    pub fn confirm(&self, text: &str) -> Result<(), String> {
+        self.shared.confirm(text)
+    }
+
+    /// addon 轮询；`focus` = 当前焦点程序名（Confirming 态更新页脚目标）。
+    pub fn poll_with_target(&self, focus: Option<&str>) -> Status {
+        self.shared.poll_with_target(focus)
+    }
+
     pub fn poll(&self) -> Status {
         self.shared.poll()
     }
@@ -898,6 +1151,8 @@ impl VoiceEngine {
             "mode": if inner.state.edit_target.is_some() { "edit" } else { "normal" },
             // 最长录音时长，胶囊计时器显示 已讲/上限
             "max_ms": self.shared.cfg.max_record.as_millis() as u64,
+            // Confirming 态的页脚目标（编辑窗助手消费；其余态为空）
+            "target": inner.state.target,
         })
         .to_string();
         let _ = tx.send(snapshot);
@@ -1435,6 +1690,11 @@ fn process_pcm(
 fn transcribe(cfg: &Config, wav: &[u8], audio_ms: u64) -> Result<String, String> {
     if audio_ms > CLOUD_ROUTE_MS {
         return transcribe_cloud(cfg, wav, cfg.asr_timeout.max(CLOUD_LONG_TIMEOUT));
+    }
+    // 「语音本地识别 = 0」（2026-12-22，input.conf 热读）：跳过本地 whisper
+    // 直走云端识别链，不用停 whisper-server 进程（换机/省显存的开关接口）。
+    if !crate::input_conf::voice_local_asr() {
+        return transcribe_cloud(cfg, wav, cfg.asr_timeout);
     }
     match transcribe_with_timeout(cfg, wav, cfg.asr_timeout) {
         Ok(t) => Ok(t),
@@ -2146,8 +2406,9 @@ mod tests {
             py_guide: false, // 默认关(4B 实测否决,2026-11-05)
             asr_server: None,
             dict_punct: true,
-            silence_stop_ms: 0, // 测试缺省关（纯逻辑用例单独覆盖 vad_*）
+            silence_stop_ms: None, // 测试缺省关（纯逻辑用例单独覆盖 vad_*）
             silence_rms: 0.012,
+            editor_commit: false, // 测试缺省直投（编辑窗用例显式开）
         }
     }
 
@@ -2679,6 +2940,131 @@ mod tests {
         assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
         assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    }
+
+    // ---- 编辑窗确认制（2026-12-22）：Confirming 状态机（进程级 env
+    // LINGXI_VOICE_EDITOR 只在本组用例读写且互斥——env 是进程全局，并行
+    // 互踩；editor_commit 仅此处开，其余用例 cfg 直投不受扰）----
+    static EDITOR_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// 引擎级公共驱动（editor_commit=true）：录 0.5s 假音频到 Confirming，
+    /// 返回引擎与首个非 recording/processing 的 poll 结果。
+    #[cfg(unix)]
+    fn run_to_confirm(
+        dir: &Path,
+        editor_prog: &str,
+    ) -> (VoiceEngine, Status) {
+        let rec = "python3 -c 'import sys,time;sys.stdout.buffer.write(b\"\\x00\\x10\"*8000);sys.stdout.buffer.flush();time.sleep(10)'";
+        let recp = write_script(dir, "rec.sh", rec);
+        let (url, _count) = fake_llm(
+            r#"{"choices":[{"message":{"content":"我们明天去公园吧。"}}]}"#,
+        );
+        let mut cfg = test_cfg(dir, &url);
+        cfg.record_cmd = Some(recp.to_string_lossy().into_owned());
+        cfg.asr_server = Some(fake_asr_server(
+            "嗯 那个 我们 明天 去 公园 吧",
+            Arc::new(std::sync::Mutex::new(Vec::new())),
+            Duration::ZERO,
+        ));
+        cfg.editor_commit = true;
+        std::env::set_var("LINGXI_VOICE_EDITOR", editor_prog);
+        let eng = VoiceEngine::new(cfg);
+        eng.start().unwrap();
+        thread::sleep(Duration::from_millis(150));
+        eng.stop().unwrap();
+        let mut last = Status::default();
+        for _ in 0..100 {
+            thread::sleep(Duration::from_millis(50));
+            last = eng.poll();
+            if last.state == "confirming" || last.state == "ready" || last.state == "error" {
+                break;
+            }
+        }
+        (eng, last)
+    }
+
+    /// 确认主流程：Confirming → confirm 改后文本 → Ready 交付编辑版；
+    /// 确认中 start/stop 被拒（编辑窗互斥）；poll 捎带 target 不炸。
+    #[test]
+    #[cfg(unix)]
+    fn editor_confirm_flow_edited_text_delivered() {
+        let _g = EDITOR_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("edconfirm");
+        // stub：挂 6s 模拟编辑窗在屏（stdin 写放线程写完即走）
+        let stub = write_script(&dir, "hold.sh", "#!/bin/sh\nsleep 6\n");
+        let (eng, st) = run_to_confirm(&dir, &stub.to_string_lossy());
+        assert_eq!(st.state, "confirming", "{st:?}");
+        assert!(st.text.is_empty(), "Confirming 态不交付 {st:?}");
+        // 确认中：不开新会话、不「取结果」
+        assert!(eng.start().is_err(), "Confirming 中 start 应被拒");
+        assert!(eng.stop().is_err(), "Confirming 中 stop 应被拒");
+        // poll 捎带焦点程序名（页脚目标更新路径）不炸
+        let s = eng.poll_with_target(Some("org.gnome.TextEditor"));
+        assert_eq!(s.state, "confirming");
+        // 助手回传改后文本 → Ready 交付编辑版
+        eng.confirm("我们明天去公园吧！确认版").unwrap();
+        let s = eng.poll_with_target(Some("org.gnome.TextEditor"));
+        assert_eq!(s.state, "ready", "{s:?}");
+        assert_eq!(s.text, "我们明天去公园吧！确认版");
+        // 交付一次性：再 poll 归 idle
+        assert_eq!(eng.poll().state, "idle");
+    }
+
+    /// 空文本确认 = 取消（win 同款）；取消后 confirm 再来 = 明确拒绝。
+    #[test]
+    #[cfg(unix)]
+    fn editor_confirm_empty_cancels_and_late_confirm_rejected() {
+        let _g = EDITOR_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("edcancel");
+        let stub = write_script(&dir, "hold.sh", "#!/bin/sh\nsleep 6\n");
+        let (eng, st) = run_to_confirm(&dir, &stub.to_string_lossy());
+        assert_eq!(st.state, "confirming", "{st:?}");
+        eng.confirm("   ").unwrap(); // 空文本 → cancel 路径
+        assert_eq!(eng.poll().state, "idle");
+        assert!(eng.confirm("迟到文本").is_err(), "取消后 confirm 应被拒");
+    }
+
+    /// 助手进程异常退出（Confirming 中崩了）→ 明示错误「编辑窗已关闭，
+    /// 未上屏」，无静默丢失路径。
+    #[test]
+    #[cfg(unix)]
+    fn editor_crash_reports_error_without_silent_drop() {
+        let _g = EDITOR_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("edcrash");
+        // /bin/sleep 无参数 = 立即退出（模拟崩溃；写 stdin 由写放线程兜住）
+        let (eng, st) = run_to_confirm(&dir, "/bin/sleep");
+        // 看门狗 200ms 粒度，最多等 5s 翻到 error
+        let mut last = st;
+        for _ in 0..100 {
+            if last.state == "error" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+            last = eng.poll();
+        }
+        assert_eq!(last.state, "error", "{last:?}");
+        assert!(last.error.contains("编辑窗已关闭"), "{last:?}");
+    }
+
+    /// 助手缺失（env 指向不存在路径）→ worker 回退 Ready 直投（原文本），
+    /// addon 无感——对齐 win「编辑窗缺席直注入」降级。
+    #[test]
+    #[cfg(unix)]
+    fn editor_missing_falls_back_to_direct_ready() {
+        let _g = EDITOR_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("edmissing");
+        let (eng, st) = run_to_confirm(&dir, "/nonexistent/lingxi-voice-editor-stub");
+        // run_to_confirm 首见 confirming 即返回，回退 Ready 紧随其后——继续轮
+        let mut last = st;
+        for _ in 0..100 {
+            if last.state == "ready" || last.state == "error" {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+            last = eng.poll();
+        }
+        assert_eq!(last.state, "ready", "{last:?}");
+        assert_eq!(last.text, "我们明天去公园吧。");
     }
 
     #[test]

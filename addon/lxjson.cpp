@@ -532,6 +532,12 @@ std::string make_voice_start(const std::string &mode, const std::string &target)
     return out + "}";
 }
 
+// 2026-12-22 编辑窗确认制：Confirming 态 poll 捎带焦点程序名（server 更新
+// 页脚目标并广播 watch）。旧 server 未知键跳过，协议向后兼容。
+std::string make_voice_poll_target(const std::string &focus_target) {
+    return "{\"op\":\"voice_poll\",\"target\":\"" + escape(focus_target) + "\"}";
+}
+
 static bool parse_long(const std::string &s, size_t &i, long &out) {
     skip_ws(s, i);
     size_t start = i;
@@ -580,6 +586,9 @@ bool parse_voice(const std::string &resp, VoiceResult &out) {
             if (!parse_long(resp, i, out.max_ms)) return false;
         } else if (key == "multiline_commit") {
             if (!parse_bool(resp, i, out.multiline_commit)) return false;
+        } else if (key == "editor") {
+            // 2026-12-22 编辑窗确认制开关（旧 server 无此键=按关）
+            if (!parse_bool(resp, i, out.editor_commit)) return false;
         } else if (!skip_value(resp, i)) {
             return false;
         }

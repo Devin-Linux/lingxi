@@ -87,6 +87,20 @@ pub struct InputCfg {
     /// 最高频 commit 是单字（的/了/是），其联想是纯频率噪声（实测样本
     /// 弹出率 95%→40%）。缺省 2；写 1 = 恢复「任何词都弹」。
     pub assoc_min_popup_len: u32,
+    /// 静音自动停档位（2026-12-22 两端对齐轮，缺省 2000=win 同款）：说话
+    /// 之后的连续静音达此时长自动结束录音进入识别。0=关。env
+    /// LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先于本值（win 拉起注入
+    /// 2000 不受影响）。开口须累计 ≥150ms 才武装判停（voice.rs VAD）。
+    pub voice_silence_stop_ms: u64,
+    /// 语音上屏编辑窗确认制（2026-12-22 Linux 对齐 win 12-21 定案，缺省
+    /// 开）：识别整理完成后弹可编辑窗，Enter=上屏到当时前台，Esc=取消；
+    /// 0 = 退回直投（识别完直接上屏）。经 voice_poll 的 editor 字段下发
+    /// addon，随 input.conf 热重载。
+    pub voice_editor: bool,
+    /// 本地 ASR 开关（2026-12-22，缺省开）：0 = 转写跳过本地 whisper
+    /// server 直走云端识别链（cloud-asr.conf），不用停 whisper-server
+    /// 进程。env LINGXI_VOICE_ASR_SERVER_URL 配置仍在（开关只是跳过）。
+    pub voice_local_asr: bool,
 }
 
 /// A23 语音整理深度三态。
@@ -121,6 +135,9 @@ impl Default for InputCfg {
             voice_deep_min_chars: 40,
             assoc_dict_min_weight: 50_000.0,
             assoc_min_popup_len: 2,
+            voice_silence_stop_ms: 2_000,
+            voice_editor: true,
+            voice_local_asr: true,
         }
     }
 }

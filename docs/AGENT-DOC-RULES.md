@@ -52,21 +52,27 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
   **README 正文、INSTALL（含 §6/§8）、docs/README.md 快照**（历史上 A13/A14
   撤除轮都在这三处漏网）。
 
-## 当前基线速查（2026-12-22）
+## 当前基线速查（2026-12-22 A28 语音对齐轮）
 
-cargo test 217（Linux，2026-12-22 合并轮实跑：core 81 + m1 1 + server lib 130 +
-bin 4 + ipc 1；+3=win 12-21 语音修复轮新例幻觉覆盖率判定/配对引号/尾静音裁剪；
-假录音家族竞态/env 竞态复跑即绿=已知噪声）/
+cargo test 223（Linux，2026-12-22 A28 轮实跑：core 81 + m1 1 + server lib 136 +
+bin 4 + ipc 1；+6=静音停/编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
++ voice_confirm/poll-target 协议解析
+〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
+复跑即绿=已知噪声）/
 win-gnu 205（2026-12-21 语音修复轮实跑：core 80 + M1 1 + server lib 119 +
-bin 4 + ipc 1；+3=同上三例；前端 test_logic 303）/
-ctest 2/2 /
-E2E 159 项（2026-12-22 合并轮换版复跑 159/159 全绿，首跑 158+1=逐键 preedit
-计时敏感项属已知噪声；历史构成：12-16 A18/A19 实机修键驱回归 +5=A18 真实键盘形态
-exclam/'3'+Shift位/parenright 三形态自建自删词 + A19 联想窗 exclam 删自建对、
-12-10 A25 备用触发键撤除改 VoiceHotkey +1、12-08 合并轮左 Ctrl 双击语音适配 +2；
-C1 7/7）。
+bin 4 + ipc 1；server 共享源码 A28 新增 Confirming/voice_confirm/静音停
+conf 档位，win 下次同步轮吸收；前端 test_logic 303）/
+ctest 2/2（+lxjson editor 字段解析与 poll target 请求体）/
+E2E 168 项（2026-12-22 A28 轮实跑 +9=编辑窗专项组〔confirm 桩改字交付/
+Esc 取消/崩溃报错/缺失直投/单击不取消/confirming 中间态/静音自动停缺省
+2000〕+ 录音态只留状态改断言；逐键 preedit 计时敏感项连跑贴线抖动
+〔<10ms/<15ms 两断言轮替〕——server 实测 shijian p50 6.25ms 与历史同型、
+查询/逐键路径零改动，判在案已知噪声，实机复核关注；C1 7/7）。
 现役 LLM 触点 = A9 逐键重排 + A22 联想筛选（默认关）+ 两端语音（A24 后 win
-恢复，触发=双击左 Ctrl + VoiceHotkey 自定义键（A25 缺省空），win 侧 12-08 实机验收通过、Linux 侧已合入部署并过 E2E）；
+恢复，触发=双击左 Ctrl（「语音双击毫秒」两端可调）+ VoiceHotkey 自定义键
+（A25 缺省空，仅 Linux）；**上屏两端=编辑窗确认制**（Linux 助手
+lingxi-voice-editor，「语音编辑窗 = 0」直投）；**静音自动停两端现役 2000ms**
+（「语音静音停毫秒」）；识别/整理/确认中单击 Ctrl 不取消）；
 **整句/续写/用户记忆已撤除，勿恢复、勿重提**。
 
 ## 历史查法
