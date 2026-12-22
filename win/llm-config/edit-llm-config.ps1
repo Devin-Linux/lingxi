@@ -14,7 +14,8 @@
 #   页1②/页2「语音识别」下拉 = voice.json（env > voice.json > 默认，与 Linux
 #     同款）；两框同源联动，选择即存：服务运行中→重启生效；未运行→仅保存
 #     （不拉起，页2 开关管启停）；页1 服务未运行时框内显示「当前本地模型未
-#     运行」提示（2026-12-22 主人令）；「浏览…」可选任意 ggml。
+#     运行」提示（2026-12-22 主人令）；「浏览…」在页2（任意 ggml），页1 只
+#     做选择（2026-12-23 主人令）。
 #   页1① 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
 #     可行），不做模型选择；语音整理已纯云端化（本地退路撤除）。
 # 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
@@ -875,13 +876,10 @@ $xamlStr = @'
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <TextBlock Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="330" HorizontalAlignment="Left" Margin="0,0,12,0"/>
-                  <Button x:Name="asrBrowse" Grid.Column="2" Content="浏览…"/>
+                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="330" HorizontalAlignment="Left"/>
                 </Grid>
-                <TextBlock x:Name="asrStatus" Margin="0,10,0,0" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
 
@@ -936,14 +934,17 @@ $xamlStr = @'
                 <Grid Margin="0,10,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="260"/>
+                    <ColumnDefinition Width="320"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <TextBlock Grid.Column="0" Text="语音识别" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <ComboBox x:Name="whisperCombo" Grid.Column="1" Width="260" HorizontalAlignment="Left" Margin="0,0,12,0"/>
-                  <TextBlock x:Name="localWhisperRow" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="localWhisperBtn" Grid.Column="3" Content="开/关"/>
+                  <ComboBox x:Name="whisperCombo" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
+                  <TextBlock x:Name="localWhisperRow" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20,0,12,0"/>
+                  <StackPanel Grid.Column="3" Orientation="Horizontal">
+                    <Button x:Name="whisperBrowse" Content="浏览…" Margin="0,0,8,0"/>
+                    <Button x:Name="localWhisperBtn" Content="开/关"/>
+                  </StackPanel>
                 </Grid>
               </StackPanel>
             </Border>
@@ -1253,7 +1254,6 @@ function Update-LocalStatus {
     # 两族本地进程状态（页1① 与页2 本地组共用同一判定）
     $rerankStatus = $win.FindName("rerankStatus")
     $localLlamaRow = $win.FindName("localLlamaRow")
-    $asrStatus = $win.FindName("asrStatus")
     $localWhisperRow = $win.FindName("localWhisperRow")
     try {
         $hh = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 2
@@ -1277,22 +1277,15 @@ function Update-LocalStatus {
         $hw = Invoke-WebRequest -Uri "http://127.0.0.1:$($Script:WhisperPort)/health" -UseBasicParsing -TimeoutSec 2
         $wOk = ($hw.StatusCode -eq 200)
     } catch { }
-    $wm = Resolve-WhisperModel
-    $wmTxt = if ($wm -ne "") { [IO.Path]::GetFileName($wm) } else { "（模型缺失）" }
-    $envNote = if ($env:LINGXI_VOICE_ASR_MODEL) { " · env LINGXI_VOICE_ASR_MODEL 在设（voice.json 暂不生效）" } else { "" }
     # 自启态（2026-12-22 拍板：本地识别默认关，开关开才 prewarm/开机自启拉起）
     $flagTxt = if (Read-VoiceJsonFlag) { "自启=开" } else { "自启=关·默认" }
     $tw = if ($wOk) { $Script:BrOk } else { $Script:BrErr }
-    $asrStatus.Foreground = $tw
     $localWhisperRow.Foreground = $tw
     if (-not (Test-Path $Script:WhisperExe)) {
-        $asrStatus.Text = "whisper-server.exe 未安装（$Script:WhisperExe）——转写直接走云端识别链"
         $localWhisperRow.Text = "whisper · :9081 · 未安装（转写走云端识别链）"
     } elseif ($wOk) {
-        $asrStatus.Text = "运行中 · :$($Script:WhisperPort) /health ok · 模型 $wmTxt$envNote"
         $localWhisperRow.Text = "whisper · :9081 · 运行中 · $flagTxt"
     } else {
-        $asrStatus.Text = "未运行（转写自动落云端识别链）· 当前模型 $wmTxt · 开关开才会自启"
         $localWhisperRow.Text = "whisper · :9081 · 未运行 · $flagTxt"
     }
 }
@@ -1355,15 +1348,16 @@ $win.FindName("whisperCombo").Add_SelectionChanged({
     Apply-WhisperModel (Combo-SelectedItem $win.FindName("whisperCombo"))
 })
 
-# ---- 页1② 浏览清单外 ggml（选中即走上面「选择即存」路径）----
-$win.FindName("asrBrowse").Add_Click({
+# ---- 页2「浏览…」清单外 ggml（选中即走「选择即存」路径；页1② 只做选择，
+#      浏览入口收敛页2——2026-12-23 主人令）----
+$win.FindName("whisperBrowse").Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Filter = "whisper 模型 (*.bin)|*.bin|全部文件 (*.*)|*.*"
     if (Test-Path $Script:WhisperModelsDir) { $dlg.InitialDirectory = $Script:WhisperModelsDir }
     if ($dlg.ShowDialog($win) -eq $true) {
-        $asrCombo = $win.FindName("asrCombo")
-        if ($asrCombo.Items.IndexOf($dlg.FileName) -lt 0) { [void]$asrCombo.Items.Add($dlg.FileName) }
-        $asrCombo.SelectedItem = $dlg.FileName
+        $wCombo = $win.FindName("whisperCombo")
+        if ($wCombo.Items.IndexOf($dlg.FileName) -lt 0) { [void]$wCombo.Items.Add($dlg.FileName) }
+        $wCombo.SelectedItem = $dlg.FileName
     }
 })
 
