@@ -101,20 +101,27 @@
   钉序）→ 助手 stderr 落 voice-editor.log；跨 IC reset 杀轮询链楔死（上屏
   落空/吞键/卡「语」三症状同源）→ reset 会话归属门控 + keyEvent 断链看门狗
   + server Ready 无人取件 8s 限期 + voice-addon.log 取证（详见 FEATURES A28）。
-- 测试基线：`cargo test` 224 全绿（core 81 + M1 集成 1 + server lib 137 + bin 4 +
-  ipc 集成 1，2026-12-23 修复轮实跑 +1=Ready 限期；22 日 A28 语音对齐轮
+  同日：**A29 语音状态 UI 对齐轮**——主人两条拍板：①胶囊形态对齐 win
+  `_VoiceCapsule`（话筒钮+正在听…+波形+已讲计时/整理=纯文字卡折行 ≤3 行
+  自适应/完成即收无 ✓/错误 ✗ 红卡 2s；撤 12-05 恒高单行拍板）；②文本框
+  零提示（「直接语音胶囊就够了」）——server `panel` 标志（面板在线 =
+  voice_watch 订阅者非空，start/stop/poll 均携带）使面板在线时会话态
+  preedit 全让胶囊、缺席才 preedit 兜底（详见 FEATURES A29）。
+- 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
+  ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；同日修复轮
+  +1=Ready 限期；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
   win-gnu 205（core 80 + M1 1 + server lib 119 + bin 4 + ipc 1，2026-12-21
-  语音修复轮实跑；server 共享源码 A28 新增 Confirming/voice_confirm，win
-  下次同步轮吸收）；`ctest` 2/2（+lxjson editor 字段/poll target 请求体）；
-  E2E 168 项（2026-12-22 A28 轮实跑 +9=编辑窗专项组 7〔confirm 桩/Esc
-  取消/崩溃报错/缺失直投/单击不取消/confirming 中间态/静音自动停〕+录音态
-  只留状态改断言；编辑窗/静音等 167 项连跑全绿；逐键 preedit 计时敏感项
+  语音修复轮实跑；server 共享源码 A28/A29 新增 Confirming/voice_confirm/
+  panel 标志，win
+  下次同步轮吸收）；`ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
+  E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL
+  注入/poll 带 panel=true/录音态 preedit 零提示〕；基线段注入 panel=0=
+  无扩展环境兜底口径——真机 GNOME 扩展是常驻订阅者；编辑窗/静音等段
+  连跑全绿；逐键 preedit 计时敏感项
   贴线抖动=在案已知噪声，server 实测 shijian p50 6.25ms 与历史同型；
-  历史构成：12-08 合并轮左 Ctrl
-  双击适配 +2 → 12-09 收尾轮、win 修复轮吸收轮复跑全过 → 12-16 A18/A19 实机修键驱回归 +5
-  → 12-10 A25 VoiceHotkey +1；C1 7/7；
+  历史构成：12-22 A28 +9 → 12-16 A18/A19 +5 → 12-10 A25 +1 → 12-08 合并轮 +2；C1 7/7；
   语音假录音竞态/直连延迟/逐键往返项轮次间漂移=已知噪声）。状态文件全程 /tmp 隔离，
   **跑前无需备份**；E2E 收尾按 environment.d 恢复生产环境。
 - 扩展/会话环境改动受 GNOME 登录期缓存限制：装完/改完需**注销重登**一次

@@ -589,6 +589,9 @@ bool parse_voice(const std::string &resp, VoiceResult &out) {
         } else if (key == "editor") {
             // 2026-12-22 编辑窗确认制开关（旧 server 无此键=按关）
             if (!parse_bool(resp, i, out.editor_commit)) return false;
+        } else if (key == "panel") {
+            // A29 面板在线标志（2026-12-23，旧 server 无此键=面板缺席）
+            if (!parse_bool(resp, i, out.panel)) return false;
         } else if (!skip_value(resp, i)) {
             return false;
         }

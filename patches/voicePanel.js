@@ -1,19 +1,24 @@
-// lingxi voicePanel.js — 语音输入悬浮胶囊（V1.4，2026-11，灵犀拼音）。
+// lingxi voicePanel.js — 语音输入悬浮胶囊（A29，2026-12-23 对齐 win 设计；
+// V1.4 2026-11 初版）。
 //
 // 订阅 lingxi-server 的 voice_watch 事件流（$XDG_RUNTIME_DIR/lingxi.sock），
-// 在屏幕底部中央显示一枚随状态变形的深色“果冻胶囊”（OpenTypeless 同款思路）：
+// 在屏幕底部中央显示一枚随状态变形的近黑胶囊（win _VoiceCapsule 12-21
+// 收敛版同款设计，2026-12-23 主人拍板「设计整合与 Windows 端保持一致」）：
 //
-//   recording   脉冲呼吸点 + 滚动波形条 + 计时器 + Esc 取消提示
-//   processing  三点指示器 + 流式转写文字（打字机逐字浮现）
-//   done        ✓ + 整理版原地快速刷新，1.6s 后收起
-//   error       红调胶囊 + 失败原因，2.4s 后收起
+//   recording   话筒圆钮（呼吸）+「正在听…」+ 滚动波形条 + 已讲计时
+//               + Esc 取消提示（果冻形全圆端；win 12-21 同款：计时只显
+//               已讲，/上限与本地/云端标签已撤）
+//   processing  纯文字卡：「识别中…」小字 + 转写大字折行 ≤3 行（打字机
+//               逐字浮现；12-05 恒高单行拍板本轮撤除——与 win 卡片对齐）
+//   final       即收（win「上屏完成即收窗、无 ✓ 残留」同款：上屏文本
+//               本身即确认；done 态已撤）
+//   error       ✗ + 失败原因红字卡，2s 后收起（win 同款）
 //   hidden      淡出下移消失
 //
-// 状态切换时宽度 0.2s 平滑变形（高度全程恒为 H_CAPSULE，不随文字行数
-// 跳变——主人 2026-12-05 拍板：录音/识别期高度起伏显得难看），
-// 底边中点保持贴底居中（距底 80px）。
+// 状态切换时几何 0.2s 平滑变形；录音态恒高 46px，整理卡高随折行数自适应
+// （≤3 行）；底边中点保持贴底居中（距底 80px）。
 // 胶囊可见期可点击：录音中点击 = 停止并整理（短连接发 voice_stop，与再按
-// 热键等效）；完成/失败提示期点击 = 立即收起。除这两下外纯展示层：录音/
+// 热键等效）；错误卡提示期点击 = 立即收起。除这两下外纯展示层：录音/
 // 识别/上屏仍由 fcitx5 addon + lingxi-server 完成。
 //
 // 事件流（一行一个 JSON）：
@@ -27,32 +32,31 @@
 // 样式见同脚本写入 stylesheet.css 的 lingxi-capsule 段。
 // 断线自动重连（2s→30s 退避）；destroy 时统一清理定时器/连接，无泄漏。
 //
-// 布局：胶囊是水平 St.BoxLayout，图标（点/三点/✓/⚠）与内容行（录音行或
-// 文字）都是直接子 actor，隐藏的子 actor 不参与分配，宽度按可见子 actor
-// 的自然宽（get_preferred_width）计算——文字状态按目标文本估宽（clamp 到
-// 上下限）给 Label 定宽，超宽由 Pango 头部省略（保留最近的尾部）；高度
-// 全程恒为 H_CAPSULE 单行。
+// 布局：胶囊是水平 St.BoxLayout，话筒圆钮（录音态）、录音行（正在听…/
+// 波形/计时/提示）与文字卡（识别中…小字+转写折行）是互斥可见的直接子
+// actor，宽度按可见子 actor 的自然宽（get_preferred_width）计算——录音行
+// 按布局常量拼装估宽（面板级测宽漏算行内文字），文字卡按目标文本估宽
+// （clamp 200–400）给 Label 定宽后按折行实测高；超长转写只保留最近的
+// 尾部（上屏的是全文）。
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
-import Pango from 'gi://Pango';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const BAR_COUNT = 12;      // 滚动波形条数（最新采样在最右，历史向左推）
-const BAR_W = 5;           // 波形条宽 px
+const BAR_W = 4;           // 波形条宽 px（win 波形区 ~80px 同款窄条）
 const BAR_MIN_H = 4;       // 波形条最小高度 px
 const BAR_MAX_H = 18;      // 波形条满幅高度 px（胶囊内）
-const H_CAPSULE = 46;      // 胶囊高 px（全程恒定，单行）
-const TEXT_MIN_W = 180;    // 文字区最小宽 px
-const TEXT_MAX_W = 560;    // 文字区最大宽 px（超出由头部省略号截尾）
-const CHAR_W = 19;         // 中文单字估宽 px（13.5pt），用于行数估算
-const MAX_CHARS = 90;      // 文字超出后只保留末尾（“…+最近 88 字”），胶囊不无限变高
+const H_CAPSULE = 46;      // 录音胶囊高 px（win 同款 46 逻辑px）
+const CARD_MIN_W = 200;    // 文字卡最小宽 px（win 同款）
+const CARD_MAX_W = 400;    // 文字卡最大宽 px（折行 ≤3 行，超出 _fitTarget 截尾）
+const CHAR_W = 19;         // 中文单字估宽 px（11pt），用于文字卡估宽
+const MAX_CHARS = 78;      // 文字卡转写上限（win 同款 ~78 字 ≈3 行；超出保尾部）
 const LEVEL_FLOOR = 40.0;  // rms 下限：低于此视为环境噪声，不抬升滚动峰值
 const BOTTOM_MARGIN = 80;  // 胶囊距主屏底边 px
-const HIDE_DONE_MS = 1600; // 完成提示停留时长
-const HIDE_ERROR_MS = 2400;// 失败提示停留时长
+const HIDE_ERROR_MS = 2000;// 失败提示停留时长（win 同款 2s；完成即收无停留）
 
 export class LingxiVoicePanel {
     constructor() {
@@ -64,8 +68,7 @@ export class LingxiVoicePanel {
         this._state = 'hidden';
         this._editMode = false;  // P4 第二批: 语音编辑会话（server phase mode=edit）
         this._typeTimer = 0;   // 打字机
-        this._pulseId = 0;     // 录音脉冲点
-        this._dotsId = 0;      // 整理三点指示器
+        this._pulseId = 0;     // 录音话筒钮呼吸
         this._timerId = 0;     // 录音计时器
         this._t0 = 0;          // 录音开始时刻（monotonic us）
         this._hideId = 0;
@@ -89,24 +92,19 @@ export class LingxiVoicePanel {
         });
         this._panel.connect('button-press-event', (a, ev) => this._onClick(ev));
 
-        // 图标列：录音=脉冲点，整理=三点，完成=✓，失败=⚠（互斥可见）。
-        this._dot = new St.Widget({
-            style_class: 'lingxi-capsule-dot', width: 10, height: 10});
-        this._dots = new St.BoxLayout({style_class: 'lingxi-capsule-dots'});
-        for (let i = 0; i < 3; i++) {
-            const d = new St.Widget({
-                style_class: 'lingxi-capsule-dot3', width: 7, height: 7});
-            d.set_opacity(100);
-            d.set_y_align(Clutter.ActorAlign.CENTER);
-            this._dots.add_child(d);
-        }
-        this._check = new St.Label({
-            style_class: 'lingxi-capsule-check', text: '✓'});
-        this._warn = new St.Label({
-            style_class: 'lingxi-capsule-warnicon', text: '⚠'});
+        // 话筒圆钮（win CAP_MIC_ON 同款深灰圆 + 白 mic glyph）：录音态呼吸。
+        this._mic = new St.Bin({
+            style_class: 'lingxi-capsule-mic', width: 34, height: 34,
+            x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
+        this._mic.set_child(new St.Icon({
+            style_class: 'lingxi-capsule-micicon',
+            icon_name: 'microphone-sensitivity-high-symbolic',
+            width: 16, height: 16}));
 
-        // 录音内容行：波形条 + 计时器 + Esc 提示。
+        // 录音内容行：正在听… + 波形条 + 计时器 + Esc 提示（win 同款排列）。
         this._recRow = new St.BoxLayout({style_class: 'lingxi-capsule-recrow'});
+        this._listen = new St.Label({
+            style_class: 'lingxi-capsule-listen', text: '正在听…'});
         this._bars = new St.BoxLayout({style_class: 'lingxi-capsule-bars'});
         for (let j = 0; j < BAR_COUNT; j++) {
             const bar = new St.Widget({
@@ -119,33 +117,35 @@ export class LingxiVoicePanel {
             this._bars.add_child(bar);
         }
         this._timer = new St.Label({
-            style_class: 'lingxi-capsule-timer', text: '00:00'});
+            style_class: 'lingxi-capsule-timer', text: '0:00'});
         this._hint = new St.Label({
             style_class: 'lingxi-capsule-hint', text: 'Esc 取消'});
         // P4 第二批 语音编辑徽标（server phase 事件 mode=edit 时显示）
         this._badge = new St.Label({
             style_class: 'lingxi-capsule-hint', text: '✎改写'});
         this._recRow.add_child(this._badge);
+        this._recRow.add_child(this._listen);
         this._recRow.add_child(this._bars);
         this._recRow.add_child(this._timer);
         this._recRow.add_child(this._hint);
 
+        // 整理/错误文字卡（win 12-21 纯文字卡）：识别中… 小字 + 转写大字折行
+        // （错误卡隐藏小字、单行红字 ✗ + 原因）。
+        this._card = new St.BoxLayout({
+            style_class: 'lingxi-capsule-card', vertical: true});
+        this._cardLabel = new St.Label({
+            style_class: 'lingxi-capsule-label', text: '识别中…'});
         this._text = new St.Label({style_class: 'lingxi-capsule-text', text: ''});
-        // 恒高单行：不换行；超宽从头部省略，保住最近的尾部（与 _fitTarget
-        // 「只保留末尾」同向——上屏的是全文，胶囊只是确认窗口）。
-        this._text.clutter_text.ellipsize = Pango.EllipsizeMode.START;
+        this._card.add_child(this._cardLabel);
+        this._card.add_child(this._text);
 
-        for (const c of [this._dot, this._dots, this._check, this._warn,
-                         this._recRow, this._text]) {
+        for (const c of [this._mic, this._recRow, this._card]) {
             c.set_y_align(Clutter.ActorAlign.CENTER);
             c.visible = false;
         }
-        this._panel.add_child(this._dot);
-        this._panel.add_child(this._dots);
-        this._panel.add_child(this._check);
-        this._panel.add_child(this._warn);
+        this._panel.add_child(this._mic);
         this._panel.add_child(this._recRow);
-        this._panel.add_child(this._text);
+        this._panel.add_child(this._card);
     }
 
     // ---- 生命周期（extension.js 挂载） ----
@@ -181,7 +181,7 @@ export class LingxiVoicePanel {
             // 显示"✎改写"徽标；普通会话无此字段，徽标自复位。
             this._editMode = ev.mode === 'edit';
             // 最长录音时长 ms（LINGXI_VOICE_MAX_MS；watch 快照同字段）——
-            // 计时器显示「已讲/上限」。
+            // A29 起计时器只显已讲（win 12-21 同款），此值留作上限兜底。
             this._maxMs = ev.max_ms;
             if (ev.phase === 'recording')
                 this._enterRecording(ev.partial ? ev.partial : '');
@@ -199,7 +199,10 @@ export class LingxiVoicePanel {
                 this.setTargetText(ev.text ? ev.text : '', false);
             break;
         case 'final':
-            this._enterDone(ev.text ? ev.text : '');
+            // A29（2026-12-23 对齐 win 12-21「结束即收」）：上屏文本本身即
+            // 确认，无 ✓ 残留——胶囊直接收起（编辑窗确认制下文本本来就在
+            // 编辑窗过目）。
+            this._hide();
             break;
         case 'error':
             this._enterError(ev.error ? ev.error : '识别失败');
@@ -218,10 +221,6 @@ export class LingxiVoicePanel {
         if (this._pulseId) {
             GLib.source_remove(this._pulseId);
             this._pulseId = 0;
-        }
-        if (this._dotsId) {
-            GLib.source_remove(this._dotsId);
-            this._dotsId = 0;
         }
         if (this._timerId) {
             GLib.source_remove(this._timerId);
@@ -248,21 +247,19 @@ export class LingxiVoicePanel {
         this._state = 'recording';
         this._applySkin(false);
         this._hint.text = this._editMode ? 'F9 结束' : 'Esc 取消';
-        // 「已讲/上限」（0:12/1:00，剩余可直读）。
-        const maxS = Math.round(this._maxMs / 1000);
-        const maxLabel = `/${Math.floor(maxS / 60)}:${String(maxS % 60).padStart(2, '0')}`;
-        this._timer.text = `0:00${maxLabel}`;
+        // 计时只显已讲（win 12-21 同款：/上限已撤）。
+        this._timer.text = '0:00';
         this._t0 = GLib.get_monotonic_time();
         this._timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
             const s = Math.floor((GLib.get_monotonic_time() - this._t0) / 1e6);
-            this._timer.text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${maxLabel}`;
+            this._timer.text = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
             return GLib.SOURCE_CONTINUE;
         });
-        // 脉冲点呼吸（与说话音量无关的“就绪”信号，音量驱动的是波形条）。
+        // 话筒圆钮呼吸（win 呼吸圈同义的“就绪”信号，音量驱动的是波形条）。
         let bright = false;
         this._pulseId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 650, () => {
             bright = !bright;
-            this._dot.ease({opacity: bright ? 110 : 255,
+            this._mic.ease({opacity: bright ? 140 : 255,
                             duration: this._animMs(650),
                             mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD});
             return GLib.SOURCE_CONTINUE;
@@ -280,20 +277,7 @@ export class LingxiVoicePanel {
         this._stopLoops();
         this._state = 'processing';
         this._applySkin(false);
-        this._startDots();
         this._relayout();
-    }
-
-    _enterDone(text) {
-        if (!this._panel.visible)
-            return;
-        this._cancelHide();
-        this._stopLoops();
-        this._state = 'done';
-        this._applySkin(false);
-        this.setTargetText(text, true);
-        this._relayout();
-        this._scheduleHide(HIDE_DONE_MS);
     }
 
     _enterError(msg) {
@@ -303,40 +287,27 @@ export class LingxiVoicePanel {
         this._stopLoops();
         this._state = 'error';
         this._applySkin(true);
-        this.setTargetText(msg, true);
+        this.setTargetText('✗ ' + (msg ? msg : '识别失败'), true);
         this._relayout();
-        this._scheduleHide(HIDE_ERROR_MS);
+        this._scheduleHide(HIDE_ERROR_MS);  // win 同款 2s 自收
     }
 
-    /** 图标/内容行互斥可见 + error 态换红调皮肤。 */
+    /** 录音行/文字卡互斥可见 + 卡片态换 12px 圆角皮肤（win 同款分区）。 */
     _applySkin(isError) {
-        this._dot.visible = this._state === 'recording';
-        this._dots.visible = this._state === 'processing';
-        this._check.visible = this._state === 'done';
-        this._warn.visible = this._state === 'error';
-        this._recRow.visible = this._state === 'recording';
-        this._badge.visible = this._state === 'recording' && !!this._editMode;
-        this._text.visible = this._state !== 'recording';
+        const rec = this._state === 'recording';
+        this._mic.visible = rec;
+        this._recRow.visible = rec;
+        this._listen.visible = rec;
+        this._badge.visible = rec && !!this._editMode;
+        this._card.visible = !rec;  // processing / error
+        this._cardLabel.visible = this._state === 'processing';
+        // 折行只在整理卡开启（错误卡单行，win 同款）
+        this._text.clutter_text.line_wrap = this._state === 'processing';
         this._text.style_class = isError
             ? 'lingxi-capsule-text lingxi-capsule-errtext'
             : 'lingxi-capsule-text';
-        this._panel.style_class = isError
-            ? 'lingxi-capsule lingxi-capsule-error'
-            : 'lingxi-capsule';
-    }
-
-    _startDots() {
-        const dots = this._dots.get_children();
-        let i = 0;
-        this._dotsId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 420, () => {
-            for (let k = 0; k < dots.length; k++) {
-                dots[k].ease({opacity: k === i ? 255 : 100,
-                              duration: this._animMs(380),
-                              mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD});
-            }
-            i = (i + 1) % dots.length;
-            return GLib.SOURCE_CONTINUE;
-        });
+        this._panel.style_class = rec
+            ? 'lingxi-capsule' : 'lingxi-capsule lingxi-capsule-card';
     }
 
     // ---- 波形 ----
@@ -426,16 +397,16 @@ export class LingxiVoicePanel {
         }
     }
 
-    /** 录音行实际内容宽（px，含点标/间距/内边距/余量）。
-     *  实测面板级 get_preferred_width 会漏算行内 label 文字宽：时长徽标
-     *  0:04/1:00 加宽后计时器/提示被截成「0:0…/Esc …」。布局常量都在本
-     *  文件里（BAR_COUNT/BAR_W、9.5pt 等宽计时器 9 字符、9pt 提示），直接
-     *  拼装最稳；行内加减内容时这里同步。 */
+    /** 录音行实际内容宽（px，含话筒钮/文案/间距/内边距/余量）。
+     *  面板级 get_preferred_width 会漏算行内 label 文字宽，布局常量都在
+     *  本文件里（话筒钮 34、「正在听…」4 字 @10.5pt≈64、波形 12*4+11*3=81、
+     *  计时器 0:00 等宽 4 字符≈40、提示「Esc 取消」≈58），直接拼装最稳；
+     *  行内加减内容时这里同步。 */
     _recW() {
-        let w = 10 /*点标*/ + 104 /*波形 12*5+11*4*/ + 72 /*计时器 0:00/1:00*/;
+        let w = 34 /*话筒钮*/ + 8 + 64 /*正在听…*/ + 8;
+        w += 81 /*波形 12*4+11*3*/ + 8 + 40 /*计时 0:00*/ + 6 + 58 /*Esc 取消*/;
         w += this._badge.visible ? 46 : 0;  // ✎改写 徽标（语音编辑）
-        w += 50;                            // Esc 取消 / F9 结束
-        w += (this._badge.visible ? 4 : 3) * 12 + 10 + 36;  // 行间距+面板间距+内边距
+        w += (this._badge.visible ? 6 : 5) * 8 + 10 + 32;  // 行间距+面板间距+内边距
         return w + 16;                      // 余量
     }
 
@@ -449,12 +420,20 @@ export class LingxiVoicePanel {
             w = Math.max(w, this._recW(), 320);
             h = H_CAPSULE;
         } else {
+            // 文字卡（win 12-21 纯文字卡）：宽按转写估 clamp 200–400、高随
+            // 折行数自适应（12-05 恒高单行拍板 2026-12-23 撤除——主人本轮
+            // 拍板「设计整合与 win 保持一致」）；错误卡单行高 42（win 同款）。
             const chars = Array.from(this._target).length;
             const textW = Math.max(
-                TEXT_MIN_W, Math.min(TEXT_MAX_W, chars * CHAR_W + 8));
+                CARD_MIN_W - 28, Math.min(CARD_MAX_W - 28, chars * CHAR_W + 8));
             this._text.set_width(textW);
-            [, w] = this._panel.get_preferred_width(-1);
-            h = H_CAPSULE;  // 恒高：不随文字行数跳变（超宽走头部省略）
+            w = textW + 28;  // 卡片左右 padding 14*2（CSS .lingxi-capsule-card）
+            if (this._state === 'error') {
+                h = 42;
+            } else {
+                const [, natH] = this._panel.get_preferred_height(w);
+                h = Math.max(H_CAPSULE, natH);  // 折行 ≤3 行自适应
+            }
         }
         if (w === this._geo.w && h === this._geo.h)
             return;
@@ -535,8 +514,8 @@ export class LingxiVoicePanel {
             return Clutter.EVENT_PROPAGATE;
         if (this._state === 'recording')
             this._sendOp('voice_stop');  // 等效再按一次热键：结束录音并整理
-        else if (this._state === 'done' || this._state === 'error')
-            this._hide();               // 提示期点击 = 立即收起
+        else if (this._state === 'error')
+            this._hide();               // 错误卡提示期点击 = 立即收起
         return Clutter.EVENT_STOP;
     }
 

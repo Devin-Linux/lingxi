@@ -50,6 +50,11 @@ struct VoiceStatus {
     /// 编辑窗确认制开关（input.conf「语音编辑窗」，经 voice_poll 下发）——
     /// reset 失焦存活判定用（开=processing/confirming 切窗存活）。缺字段 = 关。
     bool editor_commit = false;
+    /// 面板在线标志（A29，2026-12-23，经 voice_poll 下发）：voice_watch 有
+    /// 订阅者（GNOME 胶囊扩展）= true。addon 据此把会话态 preedit 全让给
+    /// 胶囊（文本框零提示，win「胶囊缺席才回退浮标」同款）。缺字段 = 旧
+    /// server = 面板缺席（preedit 兜底照旧）。
+    bool panel = false;
 };
 
 /// §3.4 握手结果：server 健康状态（版本/词典规模）。

@@ -223,7 +223,10 @@ pub fn handle_with_voice(
                     v.start()
                 };
                 match r {
-                    Ok(()) => json!({"ok": true, "state": "recording"}).to_string(),
+                    // panel 随 start/stop 下发（A29）：addon 第一帧渲染前即
+                    // 拿到面板在线标志，消掉等首拍 poll 的标志空窗
+                    Ok(()) => json!({"ok": true, "state": "recording",
+                                     "panel": v.panel_online()}).to_string(),
                     Err(e) => json!({"ok": false, "error": e}).to_string(),
                 }
             }
@@ -231,7 +234,8 @@ pub fn handle_with_voice(
         },
         Request::VoiceStop => match voice {
             Some(v) => match v.stop() {
-                Ok(()) => json!({"ok": true, "state": "processing"}).to_string(),
+                Ok(()) => json!({"ok": true, "state": "processing",
+                                 "panel": v.panel_online()}).to_string(),
                 Err(e) => json!({"ok": false, "error": e}).to_string(),
             },
             None => json!({"ok": false, "error": "语音输入未启用"}).to_string(),
@@ -258,6 +262,9 @@ pub fn handle_with_voice(
                     "editor": s.editor_commit,
                     // 录音块 RMS 电平 0..1（win 浮标音量条；三位小数够用）
                     "level": (s.level_rms * 1000.0).round() / 1000.0,
+                    // 面板在线标志（A29，2026-12-23）：watch 订阅者非空——
+                    // addon 据此把会话态 preedit 全让给胶囊（文本框零提示）
+                    "panel": s.panel,
                 })
                 .to_string()
             }

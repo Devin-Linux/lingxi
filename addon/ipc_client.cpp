@@ -346,6 +346,8 @@ VoiceStatus IpcClient::voiceRequest(const std::string &action) {
     out.max_ms = r.max_ms;
     out.multiline_commit = r.multiline_commit;
     out.editor_commit = r.editor_commit;
+    // A29 面板在线标志：仅 voice_poll 携带（start/stop/cancel 无此字段）
+    out.panel = r.panel;
     return out;
 }
 
@@ -381,6 +383,8 @@ VoiceStatus IpcClient::voiceStart(const std::string &mode, const std::string &ta
     out.max_ms = r.max_ms;
     out.multiline_commit = r.multiline_commit;
     out.editor_commit = r.editor_commit;
+    // A29 面板在线标志：start/stop 响应同样携带——addon 第一帧渲染前即拿到
+    out.panel = r.panel;
     return out;
 }
 VoiceStatus IpcClient::voiceStop() { return voiceRequest("stop"); }
@@ -418,6 +422,8 @@ VoiceStatus IpcClient::voicePoll(const std::string &focusTarget) {
     out.max_ms = r.max_ms;
     out.multiline_commit = r.multiline_commit;
     out.editor_commit = r.editor_commit;
+    // A29 面板在线标志：start/stop 响应同样携带——addon 第一帧渲染前即拿到
+    out.panel = r.panel;
     return out;
 }
 

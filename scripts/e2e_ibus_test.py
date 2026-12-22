@@ -325,6 +325,7 @@ def restart_server(extra_env=None, log_path="/tmp/lingxi-e2e-server.log", isolat
               "LINGXI_VOICE_MAX_MS", "LINGXI_VOICE_DISABLED",
               "LINGXI_VOICE_PARTIAL_MS",
               "LINGXI_VOICE_SILENCE_STOP_MS",  # 12-22 静音停档位 env（显式段专用）
+              "LINGXI_VOICE_PANEL",  # A29 面板在线注入（面板专项段专用）
               "LINGXI_VOICE_EDITOR",  # 12-22 编辑窗助手（编辑窗专项段专用）
               "LINGXI_OVERRIDES",
               "LINGXI_INPUT_CONF",
@@ -361,6 +362,11 @@ def restart_server(extra_env=None, log_path="/tmp/lingxi-e2e-server.log", isolat
             _f.write("# E2E 基线：编辑窗确认制关（直投），其余全缺省\n"
                      "语音编辑窗 = 0\n")
         env.setdefault("LINGXI_INPUT_CONF", _e2e_no_input)
+        # A29（2026-12-23）E2E 基线=无扩展环境（panel=0 → preedit 兜底口径）：
+        # 真机上 GNOME 扩展是 voice_watch 常驻订阅者，其重连退避（2s→30s）
+        # 会与各段的 preedit 断言赛跑——注入 0 强制确定性，面板在线语义由
+        # 专项段注入 1 覆盖（见 [A29 面板在线] 组）。
+        env.setdefault("LINGXI_VOICE_PANEL", "0")
         # A18 overrides 同理隔离（override_boost 写盘落点跟随此 env——置顶
         # 测试写 /tmp 文件，不碰主人真实 ~/.local/share/lingxi/overrides.dict.yaml）
         env.setdefault("LINGXI_OVERRIDES", "/tmp/lingxi-e2e-overrides.dict.yaml")
@@ -3073,6 +3079,37 @@ def main():
     # ⑥ 静音自动停缺省 2000ms（2026-12-22 两端对齐，conf 缺省档即生效）：
     # 说 0.5s → 静音 2s 自动停 → 识别 → 直投上屏，全程不按结束键
     print("[语音静音停] 缺省 2000ms——说完静音自动进识别")
+
+    # ---- A29 面板在线 → 文本框零提示（2026-12-23 主人拍板「直接语音胶囊
+    # 就够了」）：LINGXI_VOICE_PANEL=1 注入（=胶囊在役；基线段注入 0=无扩
+    # 展环境走 preedit 兜底，两向确定性——真机 GNOME 扩展是常驻订阅者，
+    # 不注入则断言与扩展重连退避赛跑）。----
+    restart_server({
+        "LINGXI_VOICE_RECORD_CMD": "python3 -c 'import sys,time\n"
+        "for _ in range(60):\n"
+        "    sys.stdout.buffer.write(b\"\\x00\\x10\"*1600);sys.stdout.buffer.flush();time.sleep(0.05)\n"
+        "time.sleep(30)'",
+        "LINGXI_VOICE_ASR_SERVER_URL": FAKE_ASR_URL,
+        "LINGXI_VOICE_LLM_DISABLED": "1",
+        "LINGXI_VOICE_ASR_TIMEOUT_MS": "3000",
+        "LINGXI_VOICE_PARTIAL_MS": "600",
+        "LINGXI_VOICE_PANEL": "1",  # A29 面板在线注入
+    })
+    e.pump(0.5)
+    e.key("a"); e.pump(0.2); e.key("Escape"); e.pump(0.2)  # addon 重连新 server
+    e.ic_events.clear(); e.kp_events.clear()
+    e.key("space", 8); e.pump(0.6)  # Alt+Space 开始录音
+    st_wp = sock_voice("voice_poll")
+    pre_wp = e.ic_texts("UpdatePreeditText") + e.kp_texts("UpdatePreeditText")
+    check("语音: 面板在线 poll 带 panel=true（A29 注入）",
+          st_wp.get("panel") is True, f"panel={st_wp.get('panel')}")
+    check("语音: 面板在线时录音态 preedit 零提示（胶囊独占，A29）",
+          not any("录音中" in p for p in (pre_wp or [])),
+          f"preedit 末条={pre_wp[-1][:40] if pre_wp else '无事件'}")
+    e.key("Escape"); e.pump(0.6)  # 收场本次会话
+    check("语音: 面板在线组收场后 server 回 idle",
+          sock_voice("voice_poll").get("state") == "idle")
+
     silent_asr = FakeWhisper()
     silent_asr.start()
     while not hasattr(silent_asr, "port"):

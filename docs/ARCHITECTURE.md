@@ -509,6 +509,16 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   Ready 无人取件 8s 限期归 Idle（文本就地丢弃，generation 复查防误伤新
   会话）；addon 链路面包屑落 `~/.local/state/lingxi/voice-addon.log`
   （>256KiB 截断，取证点）。
+- A29 状态 UI 对齐轮（2026-12-23 主人拍板，覆写 A28 时「状态 UI 本轮不动」）：
+  胶囊形态对齐 win `_VoiceCapsule` 12-21 收敛版（voicePanel.js 重排——话筒钮
+  +「正在听…」+波形+已讲计时+Esc 取消；整理=纯文字卡折行 ≤3 行自适应；
+  完成即收无 ✓；错误 ✗ 红卡 2s）；**状态显示分工**：server `panel`（=
+  voice_watch 订阅者非空；`LINGXI_VOICE_PANEL` 注入可覆盖）随 voice_start/
+  stop/poll 下发——start/stop 携带使 addon 第一帧渲染前即拿到（无标志空
+  窗），addon `updateVoicePanel` 据此门控——面板在线时会话态 preedit 全让
+  给胶囊（文本框零提示，主人拍板「直接语音胶囊就够了」；addon 本地拒绝类
+  提示 force 直显例外），面板缺席才 preedit 兜底（win「胶囊缺席才回退候
+  选窗浮标」同款）。
 - **实时胶囊（V1.4，V1.2 面板重做）**：录音期间 reader 线程逐块（~64ms）算 RMS 广播
   `{"type":"level"}`；`lingxi-voice-partial` 线程每 ≥`LINGXI_VOICE_PARTIAL_MS`
   （默认 2200，0=关）对累积 PCM 快照跑一次常驻 whisper-server（:9081）增量转写，广播

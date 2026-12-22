@@ -145,6 +145,15 @@ int main() {
     assert(parse_voice(R"({"ok":true,"state":"ready","text":"x"})", vr));
     assert(!vr.editor_commit);
 
+    // ---- A29 面板在线标志（2026-12-23）：panel 字段解析（缺字段 = 旧
+    // server = 面板缺席，preedit 兜底照旧）----
+    assert(parse_voice(
+        R"({"ok":true,"state":"recording","panel":true,"elapsed_ms":2500,"max_ms":180000})",
+        vr));
+    assert(vr.panel && vr.state == "recording");
+    assert(parse_voice(R"({"ok":true,"state":"idle"})", vr));
+    assert(!vr.panel);
+
     // ---- §3.4 握手 health ----
     assert(make_health() == "{\"op\":\"health\"}");
     HealthResult hr;

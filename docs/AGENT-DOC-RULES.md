@@ -52,23 +52,25 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
   **README 正文、INSTALL（含 §6/§8）、docs/README.md 快照**（历史上 A13/A14
   撤除轮都在这三处漏网）。
 
-## 当前基线速查（2026-12-22 A28 语音对齐轮）
+## 当前基线速查（2026-12-23 A29 状态 UI 对齐轮）
 
-cargo test 224（Linux，2026-12-23 修复轮实跑：core 81 + m1 1 + server lib 137 +
-bin 4 + ipc 1；12-23 +1=Ready 无人取件限期归 Idle；22 日 A28 轮 +6=静音停/
+cargo test 225（Linux，2026-12-23 A29 轮实跑：core 81 + m1 1 + server lib 138 +
+bin 4 + ipc 1；12-23 +1=poll 面板在线标志〔订阅者推导 + LINGXI_VOICE_PANEL
+注入覆盖〕；同日修复轮 +1=Ready 无人取件限期归 Idle；22 日 A28 轮 +6=静音停/
 编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
 + voice_confirm/poll-target 协议解析
 〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
 复跑即绿=已知噪声）/
 win-gnu 205（2026-12-21 语音修复轮实跑：core 80 + M1 1 + server lib 119 +
-bin 4 + ipc 1；server 共享源码 A28 新增 Confirming/voice_confirm/静音停
-conf 档位，win 下次同步轮吸收；前端 test_logic 303）/
-ctest 2/2（+lxjson editor 字段解析与 poll target 请求体）/
-E2E 168 项（2026-12-22 A28 轮实跑 +9=编辑窗专项组〔confirm 桩改字交付/
-Esc 取消/崩溃报错/缺失直投/单击不取消/confirming 中间态/静音自动停缺省
-2000〕+ 录音态只留状态改断言；逐键 preedit 计时敏感项连跑贴线抖动
-〔<10ms/<15ms 两断言轮替〕——server 实测 shijian p50 6.25ms 与历史同型、
-查询/逐键路径零改动，判在案已知噪声，实机复核关注；C1 7/7）。
+bin 4 + ipc 1；server 共享源码 A28/A29 新增 Confirming/voice_confirm/静音停
+conf 档位/poll panel 标志，win 下次同步轮吸收；前端 test_logic 303）/
+ctest 2/2（+lxjson editor/panel 字段解析与 poll target 请求体）/
+E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL 注入/
+录音态 preedit 零提示/收场归 idle〕；基线段注入 panel=0=无扩展环境——
+真机 GNOME 扩展是常驻订阅者，不注入则断言与其重连退避赛跑；逐键 preedit
+计时敏感项连跑贴线抖动〔<10ms/<15ms 两断言轮替〕——server 实测 shijian
+p50 6.25ms 与历史同型、查询/逐键路径零改动，判在案已知噪声，实机复核关注；
+C1 7/7）。
 现役 LLM 触点 = A9 逐键重排 + A22 联想筛选（默认关）+ 两端语音（A24 后 win
 恢复，触发=双击左 Ctrl（「语音双击毫秒」两端可调）+ VoiceHotkey 自定义键
 （A25 缺省空，仅 Linux）；**上屏两端=编辑窗确认制**（Linux 助手

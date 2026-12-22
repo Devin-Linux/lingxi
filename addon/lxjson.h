@@ -120,6 +120,7 @@ struct VoiceResult {
     long max_ms = 0;  // 最长录音时长 ms（字段缺失时为 0）
     bool multiline_commit = false;  // 语音多行提交开关（input.conf；缺字段 = 旧 server = 关）
     bool editor_commit = false;     // 编辑窗确认制开关（input.conf；缺字段 = 旧 server = 关）
+    bool panel = false;             // A29 面板在线标志（watch 订阅者非空；缺字段 = 旧 server = 缺席）
 };
 bool parse_voice(const std::string &resp, VoiceResult &out);
 

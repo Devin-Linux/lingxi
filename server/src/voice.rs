@@ -116,6 +116,12 @@ pub struct Config {
     /// Ready 无人取件限期秒数（2026-12-23 实机楔死自愈：addon 轮询链断则
     /// ready 永挂——server 侧到期归 Idle。测试调小加速）。
     pub ready_expiry_secs: u64,
+    /// 面板在线标志注入（A29，env `LINGXI_VOICE_PANEL`="0"/"1"，其余值忽
+    /// 略）：强制覆盖 poll 的 panel（缺省按 voice_watch 订阅者推导）。
+    /// E2E 确定性用——基线段=0 模拟无扩展环境（preedit 兜底口径）、面板
+    /// 专项组=1 模拟胶囊在役；真机上 GNOME 扩展是常驻订阅者，不注入则
+    /// 断言与扩展重连退避赛跑。生产不设此 env。
+    pub panel_override: Option<bool>,
 }
 
 impl Config {
@@ -201,6 +207,13 @@ impl Config {
                 .unwrap_or(0.012),
             editor_commit: crate::input_conf::voice_editor(),
             ready_expiry_secs: 8,
+            panel_override: std::env::var("LINGXI_VOICE_PANEL")
+                .ok()
+                .and_then(|v| match v.as_str() {
+                    "0" => Some(false),
+                    "1" => Some(true),
+                    _ => None,
+                }),
         }
     }
 }
@@ -358,6 +371,11 @@ pub struct Status {
     /// win 候选窗浮标音量条消费（2026-12-20，参考 WowType 浮条）；Linux
     /// addon 不读此键，watch 面板仍走 level 事件流。
     pub level_rms: f32,
+    /// 面板在线标志（A29，2026-12-23）：voice_watch 有订阅者（GNOME 胶囊
+    /// 扩展等）= true。addon 据此把会话态 preedit 全让给胶囊——文本框零
+    /// 提示（win「胶囊缺席才回退候选窗浮标」同款）；面板缺席才回落
+    /// preedit 兜底（无扩展/classicui 环境语音不盲飞）。
+    pub panel: bool,
 }
 
 struct State {
@@ -893,6 +911,12 @@ impl Shared {
 
     fn poll_with_target(&self, focus: Option<&str>) -> Status {
         let mut inner = self.inner.lock().unwrap();
+        // 面板在线标志（A29，2026-12-23）：watch 订阅者非空 = 胶囊在役；
+        // LINGXI_VOICE_PANEL="0"/"1" 注入强制覆盖（E2E 确定性，见 Config）。
+        // 订阅登记/注销与断线剔除都持有同一把 inner 锁；先于 st 的可变
+        // 借用取走，避免 E0502。
+        let panel_online =
+            self.cfg.panel_override.unwrap_or(!inner.watchers.is_empty());
         let st = &mut inner.state;
         let mut out = Status {
             state: st.phase.as_str().to_string(),
@@ -906,6 +930,7 @@ impl Shared {
         out.partial = st.partial.clone();
         out.max_ms = self.cfg.max_record.as_millis() as u64;
         out.level_rms = *self.level.lock().unwrap();
+        out.panel = panel_online;
         // Confirming 态接收页脚目标更新（先记，放锁后广播，同 emit_idle 纪律）。
         let mut target_dirty: Option<String> = None;
         if let Some(t) = focus {
@@ -1194,6 +1219,18 @@ impl VoiceEngine {
     /// addon 轮询；`focus` = 当前焦点程序名（Confirming 态更新页脚目标）。
     pub fn poll_with_target(&self, focus: Option<&str>) -> Status {
         self.shared.poll_with_target(focus)
+    }
+
+    /// 面板在线标志（A29）：voice_watch 订阅者非空（LINGXI_VOICE_PANEL 注
+    /// 入可覆盖）。voice_start/stop 响应携带——addon 开录/转整理第一帧渲
+    /// 染前即拿到，消掉等首拍 poll 的标志空窗（面板在线时文本框从第一帧
+    /// 就零提示）。
+    pub fn panel_online(&self) -> bool {
+        let inner = self.shared.inner.lock().unwrap();
+        self.shared
+            .cfg
+            .panel_override
+            .unwrap_or(!inner.watchers.is_empty())
     }
 
     pub fn poll(&self) -> Status {
@@ -2474,6 +2511,7 @@ mod tests {
             silence_rms: 0.012,
             editor_commit: false, // 测试缺省直投（编辑窗用例显式开）
             ready_expiry_secs: 1, // 限期自愈用例 1s 到期
+            panel_override: None, // 测试缺省按订阅者推导（面板用例单独注入）
         }
     }
 
@@ -3358,6 +3396,32 @@ mod tests {
         // 中英混合：中文在场即可（英文保留不翻译由 prompt 保证）
         let raw4 = "打开 GitHub 然后 pull request";
         assert!(sanitize_cleanup("打开 GitHub 然后 pull request。", raw4).is_some());
+    }
+
+    /// A29 面板在线标志（2026-12-23）：voice_watch 有订阅者 → poll.panel=true
+    /// （addon 据此文本框零提示、胶囊独占）；注销后回落 false（preedit 兜底）。
+    #[test]
+    fn poll_panel_flag_follows_watchers() {
+        let dir = tmp_dir("panel");
+        let (url, _count) = fake_llm(r#"{"choices":[{"message":{"content":"好"}}]}"#);
+        let eng = VoiceEngine::new(test_cfg(&dir, &url));
+        assert!(!eng.poll().panel, "无订阅者时 panel=false");
+        let (id, _rx) = eng.watch();
+        assert!(eng.poll().panel, "有订阅者时 panel=true");
+        eng.unwatch(id);
+        assert!(!eng.poll().panel, "注销后 panel 回落 false");
+        // LINGXI_VOICE_PANEL 注入覆盖（E2E 确定性用）：=0 有订阅者也报
+        // 缺席（基线段 preedit 兜底口径）；=1 无订阅者也报在线（面板组）。
+        let mut cfg0 = test_cfg(&dir, &url);
+        cfg0.panel_override = Some(false);
+        let eng0 = VoiceEngine::new(cfg0);
+        let (id0, _rx0) = eng0.watch();
+        assert!(!eng0.poll().panel, "注入=0：有订阅者也报缺席");
+        eng0.unwatch(id0);
+        let mut cfg1 = test_cfg(&dir, &url);
+        cfg1.panel_override = Some(true);
+        let eng1 = VoiceEngine::new(cfg1);
+        assert!(eng1.poll().panel, "注入=1：无订阅者也报在线");
     }
 
     #[test]

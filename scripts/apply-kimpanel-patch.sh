@@ -220,71 +220,64 @@ import sys
 path = sys.argv[1]
 block = """
 /* ===== lingxi voice panel begin (apply-kimpanel-patch.sh) ===== */
+/* A29（2026-12-23）：胶囊形态对齐 win _VoiceCapsule（12-21 收敛版）——
+   近黑平涂底 #1C1C1E、主文本 #E7E5E5、副文本 #98989E、波形条 #D8D8DC、
+   话筒钮 #48484A、错误红 #FF6B6B（唯一功能色）；录音=果冻形全圆端
+   （999px），整理/错误=12px 圆角文字卡；完成即收无 ✓（done 态已撤）。 */
 .lingxi-capsule {
-    spacing: 10px;
-    background-gradient-direction: vertical;
-    background-gradient-start: rgba(64, 64, 64, 0.96);
-    background-gradient-end: rgba(30, 30, 30, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    spacing: 8px;
+    background-color: rgba(28, 28, 30, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 999px;
-    padding: 0 18px;
+    padding: 0 16px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-    color: #f2f2f2;
+    color: #e7e5e5;
 }
-.lingxi-capsule-error {
-    background-gradient-start: rgba(88, 38, 38, 0.96);
-    background-gradient-end: rgba(46, 18, 18, 0.96);
-    border: 1px solid rgba(255, 122, 122, 0.35);
+.lingxi-capsule-card {
+    border-radius: 12px;
+    padding: 10px 14px;
 }
-.lingxi-capsule-dot {
+.lingxi-capsule-mic {
+    background-color: #48484a;
     border-radius: 999px;
-    background-color: #ffffff;
-    box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
 }
-.lingxi-capsule-dots {
-    spacing: 4px;
+.lingxi-capsule-micicon {
+    color: #f2f2f7;
 }
-.lingxi-capsule-dot3 {
-    border-radius: 999px;
-    background-color: #ffffff;
-}
-.lingxi-capsule-check {
-    color: #7ee2a8;
-    font-size: 12pt;
-    font-weight: 700;
-}
-.lingxi-capsule-warnicon {
-    color: #ffb3b3;
-    font-size: 11pt;
+.lingxi-capsule-listen {
+    color: #e7e5e5;
+    font-size: 10.5pt;
 }
 .lingxi-capsule-recrow {
-    spacing: 12px;
+    spacing: 8px;
 }
 .lingxi-capsule-bars {
-    spacing: 4px;
+    spacing: 3px;
 }
 .lingxi-capsule-bar {
-    width: 5px;
-    border-radius: 2.5px;
-    background-gradient-direction: vertical;
-    background-gradient-start: rgba(255, 255, 255, 0.98);
-    background-gradient-end: rgba(255, 255, 255, 0.55);
+    width: 4px;
+    border-radius: 2px;
+    background-color: rgba(216, 216, 220, 0.95);
 }
 .lingxi-capsule-timer {
-    color: rgba(255, 255, 255, 0.88);
+    color: #98989e;
     font-size: 9.5pt;
     font-family: monospace;
 }
 .lingxi-capsule-hint {
-    color: rgba(255, 255, 255, 0.42);
+    color: rgba(152, 152, 158, 0.75);
     font-size: 9pt;
 }
+.lingxi-capsule-label {
+    color: #98989e;
+    font-size: 10pt;
+}
 .lingxi-capsule-text {
-    color: #f2f2f2;
-    font-size: 13.5pt;
+    color: #e7e5e5;
+    font-size: 11pt;
 }
 .lingxi-capsule-errtext {
-    color: #ffd9d9;
+    color: #ff6b6b;
 }
 /* ===== lingxi voice panel end ===== */
 """

@@ -529,7 +529,10 @@ private:
     /// StatusArea 刷新；调用方随后按普通键处理当前按键（不吞）。
     void recoverVoice(InputContext *ic, LingxiState *state);
     /// 录音/识别/错误状态显示在 preedit（客户端不支持内联时走候选窗上方）。
-    void updateVoicePanel(InputContext *ic);
+    /// A29（2026-12-23）：面板在线时会话态提示全让给胶囊（文本框零提示，
+    /// win「胶囊缺席才回退浮标」同款）；force=true 直显——addon 本地拒绝类
+    /// 一次性提示不经 server 广播、胶囊看不到，不走门控。
+    void updateVoicePanel(InputContext *ic, bool force = false);
     /// 编辑窗确认中清空 preedit（2026-12-22 确认制：状态归助手窗，win 同款）。
     void clearVoicePreedit(InputContext *ic);
     /// 安排一次语音轮询（毫秒）；复用常驻定时器，回调不持旧 IC 指针。
@@ -548,6 +551,10 @@ private:
     /// 最近一次语音 poll 完成（收到应答，ok 与否都算）的 steadyMs。
     /// keyEvent 断链看门狗用它识别轮询链死亡（见 recoverVoice）。
     uint64_t voice_last_poll_ms_ = 0;
+    /// 面板在线标志（A29，2026-12-23）：最近一拍 voice_poll 的 panel 字段
+    /// （voice_watch 订阅者非空）。真=胶囊独占状态显示（updateVoicePanel
+    /// 门控清 preedit），假=preedit 兜底。pollVoice 每拍刷新，翻转即重绘。
+    bool voice_panel_ = false;
     /// 取证面包屑去重（连续相同行不重复写，见 voiceTrace）。
     std::string voice_trace_last_;
 
@@ -1219,7 +1226,7 @@ void LingxiEngine::startVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "语音输入未启用" : r.error;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // 本地拒绝：胶囊看不到，force 直显
         ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         voiceTrace("start refused: " + state->voice_error);
         armVoicePoll(2500);
@@ -1227,6 +1234,9 @@ void LingxiEngine::startVoice(InputContext *ic) {
     }
     voice_last_poll_ms_ = static_cast<uint64_t>(steadyMs());
     voiceTrace("start ic=" + ic->program());
+    // 面板标志随 start 响应先行刷新（A29）：第一帧渲染前即拿到——面板在线
+    // 时文本框从第一帧就零提示，不等首拍 poll（无空窗闪现）。
+    voice_panel_ = r.panel;
     state->voice = true;
     state->voice_edit = false; // 普通听写会话（F9 编辑会话在 startEditVoice 里置位）
     state->voice_phase = "recording";
@@ -1253,13 +1263,14 @@ void LingxiEngine::stopVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "结束录音失败" : r.error;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // stop 失败不经广播，胶囊看不到
         ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         voiceTrace("stop fail: " + state->voice_error);
         armVoicePoll(2500);
         return;
     }
     voiceTrace("stop ok");
+    voice_panel_ = r.panel; // 面板标志随 stop 响应先行刷新（A29，同 startVoice）
     state->voice_phase = "processing";
     updateVoicePanel(ic);
     armVoicePoll(120);
@@ -1411,7 +1422,7 @@ void LingxiEngine::startEditVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = err;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // 本地拒绝：胶囊看不到，force 直显
         armVoicePoll(2500);
         return;
     }
@@ -1423,12 +1434,13 @@ void LingxiEngine::startEditVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "语音编辑未启用" : r.error;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // start 拒绝不广播，胶囊看不到
         armVoicePoll(2500);
         return;
     }
     state->voice = true;
     state->voice_edit = true;
+    voice_panel_ = r.panel; // 面板标志随 start 响应先行刷新（A29，同 startVoice）
     state->voice_phase = "recording";
     state->voice_error.clear();
     state->voice_partial.clear();
@@ -1453,7 +1465,7 @@ void LingxiEngine::applyVoiceEdit(InputContext *ic, const std::string &text, boo
         client_.notify("灵犀语音改写", msg);
         state->voice_phase = "error";
         state->voice_error = msg;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // 拒改红线：桌面通知 + transient 直显
         armVoicePoll(2500);
     };
     if (!ic->capabilityFlags().test(CapabilityFlag::SurroundingText)) {
@@ -1526,8 +1538,18 @@ static std::string voice_time_chip(long elapsed_ms, long max_ms) {
     return fmt_voice_mmss(elapsed_ms) + "/" + fmt_voice_mmss(max_ms);
 }
 
-void LingxiEngine::updateVoicePanel(InputContext *ic) {
+void LingxiEngine::updateVoicePanel(InputContext *ic, bool force) {
     auto *state = ic->propertyFor(&factory_);
+    // A29（2026-12-23 主人拍板「直接语音胶囊就够了」）：胶囊面板在线 →
+    // 会话态提示全让给胶囊，文本框零提示（win「胶囊缺席才回退候选窗浮标」
+    // 同款）；server 侧错误也已广播 error 事件（胶囊红卡展示）。面板缺席
+    // 才回落 preedit 兜底（无扩展/classicui 环境语音不盲飞）。addon 本地
+    // 拒绝类一次性提示（语音输入未启用等，不经 server 广播、胶囊看不到）
+    // force 直显不门控。
+    if (voice_panel_ && !force) {
+        clearVoicePreedit(ic);
+        return;
+    }
     std::string label;
     if (!state->voice_error.empty()) {
         label = "⚠ 语音输入失败：" + state->voice_error;
@@ -1623,6 +1645,12 @@ void LingxiEngine::pollVoice(InputContext *ic) {
     auto r = client_.voicePoll(focus);
     voice_last_poll_ms_ = static_cast<uint64_t>(steadyMs());
     if (!state->voice) return; // 请求期间被 Esc 取消
+    // 面板在线标志随拍刷新（A29）；翻转本身触发一次重绘——消掉会话起始
+    // ~0.5s 的标志空窗（首个 poll 前 voice_panel_ 还是旧值）。
+    if (voice_panel_ != r.panel) {
+        voice_panel_ = r.panel;
+        updateVoicePanel(ic);
+    }
     // 编辑窗开关随 poll 刷新（input.conf 热读，300ms 节流；reset 存活判定用）
     state->voice_editor = r.editor_commit;
     {
@@ -1641,7 +1669,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
         state->voice = false;
         state->voice_phase = "error";
         state->voice_error = r.error.empty() ? "引擎未连接" : r.error;
-        updateVoicePanel(ic);
+        updateVoicePanel(ic, true); // 传输失败不广播，胶囊看不到
         ic->updateUserInterface(UserInterfaceComponent::StatusArea);
         armVoicePoll(2500);
         return;
@@ -1692,7 +1720,7 @@ void LingxiEngine::pollVoice(InputContext *ic) {
             state->voice = false;
             state->voice_phase = "error";
             state->voice_error = "没有识别到语音";
-            updateVoicePanel(ic);
+            updateVoicePanel(ic, true); // 本地判空，胶囊未必有对应错误卡
             ic->updateUserInterface(UserInterfaceComponent::StatusArea);
             armVoicePoll(2500);
             return;
