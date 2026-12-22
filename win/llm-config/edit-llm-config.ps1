@@ -840,7 +840,7 @@ $xamlStr = @'
                   <Button x:Name="rerankToggle" Grid.Column="1" Content="开/关 本地进程"/>
                 </Grid>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,10,0,0"
-                           Text="逐键级仅本地可行（2026-11-22 实测：NPU TTFT/内存双硬伤、云端秒级 TTFT 均不达标），故不提供模型选择。语音整理不走这里（已纯云端化）。"/>
+                           Text="逐键级仅支持本地模型，云端模型有延迟不达标。"/>
               </StackPanel>
             </Border>
 
