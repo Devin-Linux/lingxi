@@ -32,9 +32,11 @@
 //! # 的连续静音达此时长自动结束录音进入识别；0 = 关。env
 //! # LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先于本值
 //! 语音静音停毫秒 = 2000
-//! # 语音编辑窗（2026-12-22 Linux 对齐 win 12-21 编辑窗确认制，缺省开）：
-//! # 识别整理完成后弹可编辑窗，Enter=上屏到当时前台、Esc=取消；写 0 =
-//! # 退回直投（识别完直接上屏）。经 voice_poll 的 editor 字段下发 addon
+//! # 语音编辑窗（2026-12-22 两端对齐引入；2026-12-24 主人拍板缺省反转：
+//! #   缺省关=识别整理完直接上屏，编辑窗确认制转可选——调试期工具，功能
+//! #   成熟后日常直投）。写 1 = 开回确认制（识别完弹可编辑窗；win 配置
+//! #   编辑器「语音」页开关写同一把钥匙）。经 voice_poll 的 editor 字段
+//! #   下发 addon
 //! 语音编辑窗 = 1
 //! # 语音本地识别（2026-12-22，缺省开）：写 0 = 转写跳过本地 whisper
 //! # server 直走云端识别链（cloud-asr.conf），不用停 whisper-server 进程
@@ -167,16 +169,17 @@ pub fn parse(text: &str) -> (InputCfg, Vec<String>) {
                     "语音静音停毫秒不认识: {value}（非负整数毫秒，0=关，缺省 2000）"
                 )),
             },
-            // 语音上屏编辑窗确认制（缺省开）：0 = 退回直投（识别完直接上屏）。
+            // 语音上屏编辑窗确认制（2026-12-24 起缺省关=直投；conf 显式
+            // 写 1 = 开回确认制，弹编辑窗）。
             "语音编辑窗" | "voice_editor" => {
                 cfg.voice_editor = match value.to_lowercase().as_str() {
                     "" | "1" | "true" | "on" | "开" => true,
                     "0" | "false" | "off" | "关" => false,
                     other => {
                         warnings.push(format!(
-                            "语音编辑窗不认识: {other}（可选 1/0，缺省 1）"
+                            "语音编辑窗不认识: {other}（可选 1/0，缺省 0）"
                         ));
-                        true
+                        false
                     }
                 };
             }
@@ -299,13 +302,13 @@ pub fn voice_silence_stop_ms() -> u64 {
 }
 
 /// 语音编辑窗确认制开关（voice_poll 臂经 Status.editor 下发 addon；未 init
-/// 恒 true=缺省开）。
+/// 恒 false=缺省直投，2026-12-24 主人拍板缺省反转）。
 pub fn voice_editor() -> bool {
     WATCH
         .get()
         .and_then(|s| s.lock().ok())
         .and_then(|g| g.as_ref().map(|w| w.voice_editor))
-        .unwrap_or(true)
+        .unwrap_or(false)
 }
 
 /// 本地 ASR 开关（voice 转写/启用门读取；未 init 恒 true=缺省开）。
@@ -446,10 +449,11 @@ mod tests {
     #[test]
     fn parses_voice_alignment_keys() {
         // 2026-12-22 两端对齐三键：静音停毫秒（缺省 2000，0=关）、编辑窗
-        // （缺省开）、本地识别（缺省开）；坏值告警不致命（按缺省处理）
+        // （2026-12-24 起缺省关=直投，1=开回确认制）、本地识别（缺省开）；
+        // 坏值告警不致命（按缺省处理）
         let (cfg, w) = parse("");
         assert_eq!(cfg.voice_silence_stop_ms, 2_000);
-        assert!(cfg.voice_editor);
+        assert!(!cfg.voice_editor);
         assert!(cfg.voice_local_asr);
         assert_eq!(w.len(), 0);
         let (cfg, w) = parse(
@@ -466,9 +470,13 @@ mod tests {
         assert_eq!(w.len(), 0);
         let (cfg, w) = parse("语音静音停毫秒 = 两秒\n语音编辑窗 = 也许\n语音本地识别 = x\n");
         assert_eq!(cfg.voice_silence_stop_ms, 2_000);
-        assert!(cfg.voice_editor);
+        assert!(!cfg.voice_editor);
         assert!(cfg.voice_local_asr);
         assert_eq!(w.len(), 3);
+        // 2026-12-24 缺省反转：显式 1/开 = 开回确认制
+        let (cfg, w) = parse("语音编辑窗 = 1\n");
+        assert!(cfg.voice_editor);
+        assert_eq!(w.len(), 0);
     }
 
     #[test]

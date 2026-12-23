@@ -92,10 +92,12 @@ pub struct InputCfg {
     /// LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先于本值（win 拉起注入
     /// 2000 不受影响）。开口须累计 ≥150ms 才武装判停（voice.rs VAD）。
     pub voice_silence_stop_ms: u64,
-    /// 语音上屏编辑窗确认制（2026-12-22 Linux 对齐 win 12-21 定案，缺省
-    /// 开）：识别整理完成后弹可编辑窗，Enter=上屏到当时前台，Esc=取消；
-    /// 0 = 退回直投（识别完直接上屏）。经 voice_poll 的 editor 字段下发
-    /// addon，随 input.conf 热重载。
+    /// 语音上屏编辑窗确认制（2026-12-22 两端对齐引入；**2026-12-24 主人
+    /// 拍板缺省反转：缺省关=识别整理完直接上屏**——编辑窗是调试期工具，
+    /// 功能成熟后日常直投，确认制转可选）：conf 显式写「语音编辑窗 = 1」
+    /// 开回（win 侧另有配置编辑器「语音」页开关写同一把钥匙）。开=识别
+    /// 完成弹可编辑窗，Enter=上屏到当时前台，Esc=取消。经 voice_poll 的
+    /// editor 字段下发 addon，随 input.conf 热重载。
     pub voice_editor: bool,
     /// 本地 ASR 开关（2026-12-22，缺省开）：0 = 转写跳过本地 whisper
     /// server 直走云端识别链（cloud-asr.conf），不用停 whisper-server
@@ -136,7 +138,7 @@ impl Default for InputCfg {
             assoc_dict_min_weight: 50_000.0,
             assoc_min_popup_len: 2,
             voice_silence_stop_ms: 2_000,
-            voice_editor: true,
+            voice_editor: false,
             voice_local_asr: true,
         }
     }

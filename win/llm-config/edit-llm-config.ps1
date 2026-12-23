@@ -2,21 +2,25 @@
 #   主人定案「使用 Win11 原生界面，适配性好」——视图层从 WinForms 迁 WPF：
 #   布局单位=设备无关像素，DPI/缩放由系统处理（彻底终结 WinForms 三轮裁切史）；
 #   深色主题（主人 UI 配色拍板黑色系）+ 圆角/深色标题栏走系统；窗口可拉伸。
-#   页1「大模型」= 按功能指派（① 逐键级 AI 重排 / ② 语音识别 / ③ 语音输入整理）；
-#   页2「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）。
+#   三页版（2026-12-24 主人令：原「大模型」页按功能拆分——语音是一个整体功能）：
+#   页1「逐键重排」= 打字时候选排序（本地 Qwen3-1.7B，固定不设模型选择）；
+#   页2「语音」= ① 语音识别 / ② 语音输入整理 / ③ 上屏方式（直接上屏=缺省，
+#     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
+#     server 热重载，保存即生效）；
+#   页3「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）。
 # 数据流（清单/使用分离，2026-12-21 二/三轮定案，逻辑层零变化）：
 #   清单 = %LOCALAPPDATA%\lingxi\cloud-models.conf（编辑器私有，按平台一行：
 #     地址/key/extra 共用，整理模型/整理超时、识别模型/识别超时按角色分列；
-#     server 不读本文件）。使用 = 页1②③ 勾选+排序；保存时生成两条 server
+#     server 不读本文件）。使用 = 语音页①② 勾选+排序；保存时生成两条 server
 #     现读服务链：整理序→cloud-llm.conf（模型/超时取整理列，extra 随行）、
 #     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
 #     旧格式清单自动从两链重建+同名合并（行为零变化）。
-#   页1②/页2「语音识别」下拉 = voice.json（env > voice.json > 默认，与 Linux
+#   语音页①/页3「语音识别」下拉 = voice.json（env > voice.json > 默认，与 Linux
 #     同款）；两框同源联动，选择即存：服务运行中→重启生效；未运行→仅保存
-#     （不拉起，页2 开关管启停）；页1 服务未运行时框内显示「当前本地模型未
-#     运行」提示（2026-12-22 主人令）；「浏览…」在页2（任意 ggml），页1 只
+#     （不拉起，页3 开关管启停）；语音页 服务未运行时框内显示「当前本地模型未
+#     运行」提示（2026-12-22 主人令）；「浏览…」在页3（任意 ggml），语音页① 只
 #     做选择（2026-12-23 主人令）。
-#   页1① 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
+#   页1 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
 #     可行），不做模型选择；语音整理已纯云端化（本地退路撤除）。
 # 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
 #   改过则跳过重生成并提示，重开编辑器收编。
@@ -31,6 +35,7 @@ $Script:LlmChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-llm.conf"
 $Script:AsrChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-asr.conf"
 $Script:RegistryPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-models.conf"
 $Script:VoiceJsonPath = Join-Path $env:LOCALAPPDATA "lingxi\voice\voice.json"
+$Script:InputConfPath = Join-Path $env:LOCALAPPDATA "lingxi\input.conf"
 $Script:WhisperDir = Join-Path $env:LOCALAPPDATA "lingxi\voice\whisper"
 $Script:LlamaDir = Join-Path $env:USERPROFILE "models\llama-cpp"
 $Script:WhisperExe = Join-Path $Script:WhisperDir "bin\whisper-server.exe"
@@ -44,7 +49,7 @@ $RegHeaderLines = @(
     "# 灵犀云端模型清单（配置编辑器数据源；server 不读本文件）。**按平台一行**：",
     "# 地址/key/extra 平台共用；整理模型/整理超时、识别模型/识别超时按角色分列，",
     "# 一个平台可同时提供两类模型（如 MiMo）。角色模型留空 = 该平台不参与该功能。",
-    "# 编辑器保存时按页1②③ 勾选顺序生成两条服务链：整理勾选 → cloud-llm.conf，",
+    "# 编辑器保存时按「语音」页①② 勾选顺序生成两条服务链：整理勾选 → cloud-llm.conf，",
     "# 识别勾选 → cloud-asr.conf。清单=全部已配置，勾选=实际使用（未勾选不进链）。",
     "# 字段: 名称 / 地址 / 整理模型 / 整理超时(毫秒) / 识别模型 / 识别超时(毫秒) /",
     "#       key / extra(单行 JSON，仅整理请求体)。手改请先关编辑器（打开期间被覆盖）。",
@@ -52,22 +57,22 @@ $RegHeaderLines = @(
 )
 $LlmChainHeaderLines = @(
     "# 灵犀云端整理链——由配置编辑器生成（清单 cloud-models.conf 中勾入「整理模型」",
-    "# 的平台，顺序=页1③ 列表序）。server 每次调用现读本文件，保存即生效无需重启。",
+    "# 的平台，顺序=「语音」页② 列表序）。server 每次调用现读本文件，保存即生效无需重启。",
     "# 按节序依次尝试：某平台挂了/超时/key 错自动换下一个；断网无需整理——全部",
     "# 失败自动上屏语音原文（2026-12-21 主人拍板，本地 1.7B 整理退路已撤）。",
     "# 字段: 名称 / 地址 / 模型 / key / 超时(毫秒) / extra(单行 JSON，浅并入请求体)。",
     "# 地址 = 完整请求路径（server 不自动拼 /v1/chat/completions）；超时空白=服务端默认。",
     "# 加平台/调序/勾选：任务栏中/英图标右键 →「配置」（勿手改本文件，编辑器会按",
-    "# 清单重新生成）。他机要本地整理退路：页2 新增平台（地址",
+    "# 清单重新生成）。他机要本地整理退路：「模型配置」页新增平台（地址",
     "#   http://127.0.0.1:8080/v1/chat/completions  整理模型随便填  超时 2000）勾入即可。"
 )
 $AsrChainHeaderLines = @(
     "# 灵犀云端识别链——由配置编辑器生成（清单 cloud-models.conf 中勾入「识别模型」",
-    "# 的平台，顺序=页1② 列表序）。本地 whisper 失败/未配置，或录音>60s 时按序",
+    "# 的平台，顺序=「语音」页① 列表序）。本地 whisper 失败/未配置，或录音>60s 时按序",
     "# 启用；协议 = chat/completions + input_audio（MiMo ASR 同款）。",
     "# 字段: 名称 / 地址 / 模型 / key / 超时(毫秒)。地址 = 完整请求路径。",
-    "# extra 不进识别链（仅整理请求体）。维护走编辑器：页2 加平台填「识别模型」，",
-    "# 页1② 勾选排序。"
+    "# extra 不进识别链（仅整理请求体）。维护走编辑器：「模型配置」页加平台填「识别模型」，",
+    "# 「语音」页① 勾选排序。"
 )
 
 $utf8NoBomEnc = New-Object System.Text.UTF8Encoding($false)
@@ -290,7 +295,7 @@ function Prune-Sel {
     return ,$warn
 }
 
-# ---- voice.json（页1② 本地识别模型 + 页2 本地识别总开关）----
+# ---- voice.json（语音页① 本地识别模型 + 页3 本地识别总开关）----
 function Read-VoiceJson {
     # voice.json 的 model 字段（空串 = 未设）。文件须无 BOM（ime_lingxi.py
     # 以 encoding="utf-8" 读，BOM 会让 json.load 抛错静默落默认模型）。
@@ -321,11 +326,82 @@ function Write-VoiceJson([string]$model) {
 }
 
 function Write-VoiceJsonFlag([bool]$on) {
-    # 只改 local_asr，model 保留现值（页2 本地识别总开关写这里）
+    # 只改 local_asr，model 保留现值（页3 本地识别总开关写这里）
     $dir = Split-Path $Script:VoiceJsonPath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $json = ConvertTo-Json @{ model = (Read-VoiceJson); local_asr = $on } -Compress
     [System.IO.File]::WriteAllText($Script:VoiceJsonPath, $json, $utf8NoBomEnc)
+}
+
+# ---- input.conf「语音编辑窗」（「语音」页③ 上屏方式开关，2026-12-24）----
+function Read-VoiceEditorConf {
+    # 缺省关=直接上屏（2026-12-24 主人拍板缺省反转；编辑窗确认制转可选）。
+    # 中文键与 voice_editor 别名同键；同键多行=后行覆盖（server 同语义）；
+    # 注释行不生效；文件缺失/无该键=False。
+    if (-not (Test-Path $Script:InputConfPath)) { return $false }
+    $val = $null
+    foreach ($raw in [System.IO.File]::ReadAllLines($Script:InputConfPath)) {
+        $line = $raw.Trim()
+        if ($line -eq "" -or $line.StartsWith("#") -or $line.StartsWith(";")) { continue }
+        $eq = $line.IndexOf("=")
+        if ($eq -lt 1) { continue }
+        $k = $line.Substring(0, $eq).Trim().ToLower()
+        if (@("语音编辑窗", "voice_editor") -contains $k) {
+            $v = $line.Substring($eq + 1).Trim().ToLower()
+            $val = (@("1", "true", "on", "开") -contains $v)
+        }
+    }
+    if ($null -eq $val) { return $false }
+    return $val
+}
+
+function Write-VoiceEditorConf([bool]$on) {
+    # 只动「语音编辑窗」行：首行命中=原位替换，其余同键命中行丢弃（防
+    # 后行覆盖回写值）；无该行则文末追加（带注释行）。其余行、BOM、换行
+    # 风格原样保留。保存即生效：win 前端每语音会话现读、server 热重载。
+    $dir = Split-Path $Script:InputConfPath
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $utf8Bom = New-Object System.Text.UTF8Encoding($true)
+    if (-not (Test-Path $Script:InputConfPath)) {
+        $header = @("# 灵犀输入法配置（win 前端与 server 共读）",
+                    "# 语音编辑窗：0=直接上屏（缺省）；1=弹编辑窗确认制",
+                    "语音编辑窗 = 0")
+        [System.IO.File]::WriteAllText($Script:InputConfPath,
+            (($header -join "`r`n") + "`r`n"), $utf8NoBomEnc)
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($Script:InputConfPath)
+    $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and
+               $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+    $enc = if ($hasBom) { $utf8Bom } else { $utf8NoBomEnc }
+    $text = [System.IO.File]::ReadAllText($Script:InputConfPath, $enc)
+    $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $newLine = "语音编辑窗 = " + $(if ($on) { "1" } else { "0" })
+    $lines = $text -split "`r`n|`n"
+    $out = New-Object System.Collections.Generic.List[string]
+    $replaced = $false
+    foreach ($line in $lines) {
+        $t = $line.Trim()
+        $hit = $false
+        if ($t -ne "" -and -not $t.StartsWith("#") -and -not $t.StartsWith(";")) {
+            $eq = $t.IndexOf("=")
+            if ($eq -ge 1) {
+                $k = $t.Substring(0, $eq).Trim().ToLower()
+                $hit = (@("语音编辑窗", "voice_editor") -contains $k)
+            }
+        }
+        if ($hit) {
+            if (-not $replaced) { $out.Add($newLine); $replaced = $true }
+            continue   # 其余同键行丢弃
+        }
+        $out.Add($line)
+    }
+    if (-not $replaced) {
+        if ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -ne "") { $out.Add("") }
+        $out.Add("# 语音上屏编辑窗（2026-12-24 缺省 0=直接上屏；1=弹编辑窗确认制）")
+        $out.Add($newLine)
+    }
+    [System.IO.File]::WriteAllText($Script:InputConfPath,
+        (($out -join $nl) + $nl), $enc)
 }
 
 function Resolve-WhisperModel {
@@ -516,8 +592,49 @@ if ($SelfTest) {
     $rawV = [System.IO.File]::ReadAllBytes($tmpV)
     $noBom = ($rawV.Length -lt 3 -or $rawV[0] -ne 0xEF -or $rawV[1] -ne 0xBB -or $rawV[2] -ne 0xBF)
     $ok = $ok -and ($back2 -eq "C:\models\ggml-test.bin") -and $noBom
+    # input.conf「语音编辑窗」读写回路（2026-12-24 上屏方式开关）：BOM/无 BOM
+    # 与 CRLF/LF 变体、原位替换、别名替换、同键多行、注释行与其余行保留
+    $tmpI = Join-Path $env:TEMP "lingxi-st-input.conf"
+    $origInput = $Script:InputConfPath
+    $utf8BomEnc = New-Object System.Text.UTF8Encoding($true)
+    foreach ($encI in @($utf8NoBomEnc, $utf8BomEnc)) {
+        foreach ($nlI in @("`r`n", "`n")) {
+            [System.IO.File]::WriteAllText($tmpI,
+                ("# 头注释{0}方案 = 全拼{0}语音编辑窗 = 0{0}" -f $nlI), $encI)
+            $Script:InputConfPath = $tmpI
+            $ok = $ok -and ((Read-VoiceEditorConf) -eq $false)
+            Write-VoiceEditorConf $true
+            $ok = $ok -and ((Read-VoiceEditorConf) -eq $true)
+            $rawI = [System.IO.File]::ReadAllText($tmpI, $encI)
+            $ok = $ok -and ($rawI.Contains("# 头注释")) -and
+                  ($rawI.Contains("方案 = 全拼")) -and (-not $rawI.Contains("语音编辑窗 = 0"))
+            Write-VoiceEditorConf $false
+            $ok = $ok -and ((Read-VoiceEditorConf) -eq $false)
+        }
+    }
+    # 别名键原位替换 + 同键多行收敛 + 无该行文件追加 + 缺失文件新建
+    [System.IO.File]::WriteAllText($tmpI, "voice_editor = on`n", $utf8NoBomEnc)
+    $ok = $ok -and ((Read-VoiceEditorConf) -eq $true)
+    Write-VoiceEditorConf $false
+    $ok = $ok -and ((Read-VoiceEditorConf) -eq $false)
+    [System.IO.File]::WriteAllText($tmpI, "语音编辑窗 = 0`n语音编辑窗 = 1`n", $utf8NoBomEnc)
+    Write-VoiceEditorConf $false
+    $ok = $ok -and ((Read-VoiceEditorConf) -eq $false)
+    $cnt = ([regex]::Matches([System.IO.File]::ReadAllText($tmpI), "语音编辑窗 =")).Count
+    $ok = $ok -and ($cnt -eq 1)
+    [System.IO.File]::WriteAllText($tmpI, "# 只有注释`r`n", $utf8NoBomEnc)
+    Write-VoiceEditorConf $true
+    $ok = $ok -and ((Read-VoiceEditorConf) -eq $true) -and
+          (([System.IO.File]::ReadAllText($tmpI)).Contains("# 只有注释"))
+    Remove-Item $tmpI -Force -ErrorAction SilentlyContinue
+    $Script:InputConfPath = (Join-Path $env:TEMP "lingxi-st-nonexist-input.conf")
+    if (Test-Path $Script:InputConfPath) { Remove-Item $Script:InputConfPath -Force }
+    Write-VoiceEditorConf $true
+    $ok = $ok -and ((Read-VoiceEditorConf) -eq $true)   # 新建文件含键=1
+    Remove-Item $Script:InputConfPath -Force -ErrorAction SilentlyContinue
+    $Script:InputConfPath = $origInput
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -532,6 +649,7 @@ $dwmSig = @'
 Add-Type -MemberDefinition $dwmSig -Name Dwm -Namespace Win32 -PassThru | Out-Null
 
 $Script:ComboSyncing = $false
+$Script:VoiceEditorSyncing = $false
 $Script:KeepSelLlm = ""
 $Script:KeepSelAsr = ""
 $Script:Rows = New-Object System.Collections.ObjectModel.ObservableCollection[object]
@@ -722,6 +840,35 @@ $xamlStr = @'
       </Setter>
     </Style>
 
+    <Style TargetType="RadioButton">
+      <!-- 深色单选（2026-12-24 上屏方式开关）：默认模板黑底下 bullet 不可见 -->
+      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Margin" Value="0,6,0,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Ellipse x:Name="ring" Width="15" Height="15" Margin="0,0,8,0"
+                       Stroke="{StaticResource InputBorder}" StrokeThickness="1"
+                       Fill="{StaticResource Input}" VerticalAlignment="Center"/>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="ring" Property="Fill" Value="{StaticResource Accent}"/>
+                <Setter TargetName="ring" Property="Stroke" Value="{StaticResource Accent}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ring" Property="Stroke" Value="{StaticResource Sub}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <Style TargetType="TabControl">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -823,14 +970,14 @@ $xamlStr = @'
       <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
     <TabControl x:Name="tabs" Grid.Row="0" Margin="10,8,10,0">
-      <TabItem Header="大模型">
+      <TabItem Header="逐键重排">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="8,10,8,8">
 
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}"
-                           Text="① 逐键级 AI 重排（打字时候选排序）· 本地 Qwen3-1.7B"/>
+                           Text="逐键级 AI 重排（打字时候选排序）· 本地 Qwen3-1.7B"/>
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -844,10 +991,17 @@ $xamlStr = @'
               </StackPanel>
             </Border>
 
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="语音">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="8,10,8,8">
+
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}"
-                           Text="② 语音识别 · 云端识别为主，本地 whisper 备用"/>
+                           Text="① 语音识别 · 云端识别为主，本地 whisper 备用"/>
                 <TextBlock Style="{StaticResource SubText}"
                            Text="云端识别链（识别默认走云端；平台需在「模型配置」页填「识别模型」；列表序=兜底顺序，本地开启且失败或录音&gt;60s 时按序启用）"/>
                 <Grid Margin="0,8,0,0">
@@ -883,7 +1037,7 @@ $xamlStr = @'
 
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}" Text="③ 语音输入整理（口语转书面）· 云端"/>
+                <TextBlock Style="{StaticResource CardTitle}" Text="② 语音输入整理（口语转书面）· 云端"/>
                 <TextBlock Style="{StaticResource SubText}"
                            Text="云端整理链（平台需在「模型配置」页填「整理模型」；列表序=兜底顺序，未勾入的平台不参与整理）"/>
                 <Grid Margin="0,10,0,0">
@@ -906,6 +1060,18 @@ $xamlStr = @'
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="cleanupStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="③ 上屏方式"/>
+                <RadioButton x:Name="rbDirect" GroupName="voiceCommit" Content="直接上屏"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="23,2,0,0"
+                           Text="识别整理完成后立即注入当前输入位置（缺省）。"/>
+                <RadioButton x:Name="rbEditor" GroupName="voiceCommit" Content="弹出编辑窗，确认后上屏"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="23,2,0,0"
+                           Text="识别整理完成后先弹可编辑窗：可改字，Enter 上屏到目标窗 / Esc 取消（调试期推荐）。"/>
               </StackPanel>
             </Border>
 
@@ -978,7 +1144,7 @@ $xamlStr = @'
                   <Button x:Name="closeBtn" Content="关闭"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
-                           Text="「整理模型」「识别模型」各填各的（留空=该平台不参与该功能），填了再到页1②③ 勾入并排序才实际使用。KEY 明文存于本机清单文件；超时空白=服务端默认；extra=并入整理请求体的单行 JSON（识别链不注入）。"/>
+                           Text="「整理模型」「识别模型」各填各的（留空=该平台不参与该功能），填了再到「语音」页①② 勾入并排序才实际使用。KEY 明文存于本机清单文件；超时空白=服务端默认；extra=并入整理请求体的单行 JSON（识别链不注入）。"/>
               </StackPanel>
             </Border>
 
@@ -1138,7 +1304,7 @@ function Save-All([string]$why) {
 }
 
 function Sync-CloudUi {
-    # 页1②③ 列表与候选池（池=清单中具备对应角色模型、未勾入的平台）
+    # 「语音」页①② 列表与候选池（池=清单中具备对应角色模型、未勾入的平台）
     $Script:ComboSyncing = $true
     $lstCleanup = $win.FindName("lstCleanup")
     $poolCleanup = $win.FindName("poolCleanup")
@@ -1189,7 +1355,7 @@ function Update-CleanupStatus {
 function Update-AsrCloudStatus {
     $asrCloudStatus = $win.FindName("asrCloudStatus")
     if ($Script:SelAsr.Count -eq 0) {
-        $asrCloudStatus.Text = "云端识别链为空——转写只靠本地识别（默认关，页2 开启）；未开启或 whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
+        $asrCloudStatus.Text = "云端识别链为空——转写只靠本地识别（默认关，页3「本地识别」开关开启）；未开启或 whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
         return
     }
     $asrCloudStatus.Text = "云端识别链 = " + (($Script:SelAsr) -join " → ") + "（识别默认走云端；本地开启且失败或录音>60s 时按序兜底）"
@@ -1213,8 +1379,8 @@ function Combo-SelectedItem($cb) {
 }
 
 function Sync-WhisperCombos([switch]$NotRunningHint) {
-    # 页1② 与页2「语音识别」两处下拉同源同步（=models 目录 *.bin 按名排序 +
-    # 清单外当前模型绝对路径）；-NotRunningHint 且服务未运行时，页1 框选中项
+    # 语音页① 与页3「语音识别」两处下拉同源同步（=models 目录 *.bin 按名排序 +
+    # 清单外当前模型绝对路径）；-NotRunningHint 且服务未运行时，语音页① 框选中项
     # 显示「当前本地模型未运行」（禁用项，仅提示不可选；2026-12-22 主人令）。
     # 选择即存路径不带本开关，避免刚选好的模型立刻被提示覆盖。
     $Script:ComboSyncing = $true
@@ -1247,7 +1413,7 @@ function Sync-WhisperCombos([switch]$NotRunningHint) {
 }
 
 function Update-LocalStatus {
-    # 两族本地进程状态（页1① 与页2 本地组共用同一判定）
+    # 两族本地进程状态（页1 与页3 本地组共用同一判定）
     $rerankStatus = $win.FindName("rerankStatus")
     $localLlamaRow = $win.FindName("localLlamaRow")
     $localWhisperRow = $win.FindName("localWhisperRow")
@@ -1286,7 +1452,7 @@ function Update-LocalStatus {
     }
 }
 
-# ---- 页1① llama 开关（与页2 同一动作）----
+# ---- 页1 llama 开关（与页3 同一动作）----
 function Toggle-Llama {
     if (Get-LlamaRunning) {
         Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -1304,8 +1470,8 @@ function Toggle-Llama {
     Update-LocalStatus
 }
 
-# ---- 页1②/页2 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
-#      未运行→仅保存不拉起——默认关拍板，启停只归页2 开关；两框任一改动即同步）----
+# ---- 语音页①/页3 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
+#      未运行→仅保存不拉起——默认关拍板，启停只归页3 开关；两框任一改动即同步）----
 function Apply-WhisperModel([string]$item) {
     if ($item -eq "" -or $item -eq "当前本地模型未运行") { return }
     $model = Resolve-ModelItem $item
@@ -1329,7 +1495,7 @@ function Apply-WhisperModel([string]$item) {
         } else {
             Sync-WhisperCombos
             Update-LocalStatus
-            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，页2 开启后生效）" $false
+            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，页3「本地识别」开关开启后生效）" $false
         }
     } catch {
         Set-Status "切换失败: $($_.Exception.Message)" $true
@@ -1344,8 +1510,36 @@ $win.FindName("whisperCombo").Add_SelectionChanged({
     Apply-WhisperModel (Combo-SelectedItem $win.FindName("whisperCombo"))
 })
 
-# ---- 页2「浏览…」清单外 ggml（选中即走「选择即存」路径；页1② 只做选择，
-#      浏览入口收敛页2——2026-12-23 主人令）----
+# ---- 「语音」页③ 上屏方式开关（点选即写 input.conf「语音编辑窗」；win
+#      前端每语音会话现读、server 热重载——保存即生效无需重启输入法）----
+function Sync-VoiceEditorUi {
+    $on = Read-VoiceEditorConf
+    $Script:VoiceEditorSyncing = $true
+    try {
+        $win.FindName("rbDirect").IsChecked = (-not $on)
+        $win.FindName("rbEditor").IsChecked = $on
+    } finally {
+        $Script:VoiceEditorSyncing = $false
+    }
+}
+
+$win.FindName("rbDirect").Add_Checked({
+    if ($Script:VoiceEditorSyncing) { return }
+    try {
+        Write-VoiceEditorConf $false
+        Set-Status "上屏方式已改为「直接上屏」（语音编辑窗=0 已写入；下次语音起生效，无需重启输入法）" $false
+    } catch { Set-Status "写入 input.conf 失败: $($_.Exception.Message)" $true }
+})
+$win.FindName("rbEditor").Add_Checked({
+    if ($Script:VoiceEditorSyncing) { return }
+    try {
+        Write-VoiceEditorConf $true
+        Set-Status "上屏方式已改为「弹出编辑窗」（语音编辑窗=1 已写入；下次语音起生效，无需重启输入法）" $false
+    } catch { Set-Status "写入 input.conf 失败: $($_.Exception.Message)" $true }
+})
+
+# ---- 页3「浏览…」清单外 ggml（选中即走「选择即存」路径；语音页① 只做选择，
+#      浏览入口收敛页3——2026-12-23 主人令）----
 $win.FindName("whisperBrowse").Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Filter = "whisper 模型 (*.bin)|*.bin|全部文件 (*.*)|*.*"
@@ -1357,7 +1551,7 @@ $win.FindName("whisperBrowse").Add_Click({
     }
 })
 
-# ---- 页2 whisper 开关（=本地识别总开关：写 voice.json local_asr + 启停服。
+# ---- 页3 whisper 开关（=本地识别总开关：写 voice.json local_asr + 启停服。
 #      2026-12-22 拍板：开关=配置开启的唯一入口，开则 prewarm/开机自启接管，
 #      关则转写走云端识别链且不再自启）----
 $win.FindName("localWhisperBtn").Add_Click({
@@ -1388,7 +1582,7 @@ $win.FindName("localWhisperBtn").Add_Click({
     Update-LocalStatus
 })
 
-# ---- 页1②③ 勾入/移出/排序（改动即存；KeepSel 保持选中不丢）----
+# ---- 语音页①② 勾入/移出/排序（改动即存；KeepSel 保持选中不丢）----
 $win.FindName("btnAsrAdd").Add_Click({
     $nm = [string]$win.FindName("poolAsr").SelectedItem
     if ($nm -eq "") { return }
@@ -1461,7 +1655,7 @@ $win.FindName("btnCleanupDown").Add_Click({
     $null = Save-All "整理链顺序已调整"
 })
 
-# ---- 页2 云端平台网格（改动即存）----
+# ---- 页3 云端平台网格（改动即存）----
 function Swap-Rows([int]$a, [int]$b) {
     if ($a -lt 0 -or $b -lt 0 -or $a -ge $Script:Rows.Count -or $b -ge $Script:Rows.Count -or $a -eq $b) { return }
     $tmp = $Script:Rows[$a]
@@ -1535,8 +1729,14 @@ if (-not $AutoSaveTest) {
     Populate-Grid
     Sync-CloudUi
     Sync-WhisperCombos
-    # 测试钩子：LINGXI_CONFIG_TAB=2 直开「模型配置」页（截图目检用，无副作用）
-    if ($env:LINGXI_CONFIG_TAB -eq "2") { $win.FindName("tabs").SelectedIndex = 1 }
+    Sync-VoiceEditorUi
+    # 测试钩子：LINGXI_CONFIG_TAB=1 逐键重排 / 2 语音 / 3 模型配置 直开对应
+    # 页（截图目检用，无副作用）
+    $tabNo = 0
+    if ([int]::TryParse("$($env:LINGXI_CONFIG_TAB)", [ref]$tabNo) -and
+        $tabNo -ge 1 -and $tabNo -le 3) {
+        $win.FindName("tabs").SelectedIndex = $tabNo - 1
+    }
     $win.Add_Loaded({
         Update-LocalStatus
         Sync-WhisperCombos -NotRunningHint

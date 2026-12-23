@@ -354,9 +354,10 @@ def restart_server(extra_env=None, log_path="/tmp/lingxi-e2e-server.log", isolat
         # 云端 ASR 链同理隔离（不碰真实 cloud-asr.conf）
         env.setdefault("LINGXI_VOICE_ASR_CLOUD", "/tmp/lingxi-e2e-no-asr-chain.conf")
         # input.conf 同理隔离（不读主人真实配置；多行开关专项段经 extra_env
-        # 显式传入）。基线显式写「语音编辑窗 = 0」：编辑窗确认制（2026-12-22）
-        # 缺省开会把语音段推进 Confirming 等助手确认——既有直投断言段全部
-        # 走关态；编辑窗专项段另行显式开（见 [语音编辑窗] 组）。
+        # 显式传入）。基线显式写「语音编辑窗 = 0」：编辑窗确认制引入时缺省
+        # 开会把语音段推进 Confirming 等助手确认（2026-12-24 起两端缺省已
+        # 反转直投，此行保留为显式口径）——既有直投断言段全部走关态；编辑
+        # 窗专项段另行显式开（见 [语音编辑窗] 组）。
         _e2e_no_input = "/tmp/lingxi-e2e-no-input.conf"
         with open(_e2e_no_input, "w", encoding="utf-8") as _f:
             _f.write("# E2E 基线：编辑窗确认制关（直投），其余全缺省\n"

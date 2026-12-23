@@ -58,10 +58,12 @@
 #   不受影响）。仅真正触发语音（第二击开录 / 会话中单击停或取消）时吃掉
 #   keyup，首击只记账并放行抬起（保证单按 Ctrl 成对不卡键，对齐 Linux）；
 #   组合态点按放行不触发（老口径：语音只从空闲态开录）。会话吞普通键。上屏
-#   =编辑窗确认制（2026-12-21 主人提案）：识别完弹可编辑窗 _VoiceEditor
-#   （全仓首个可聚焦窗），主人改字后 Enter 注入**当时**前台（页脚实时显示
-#   目标窗标题；Esc=取消；注入失败窗保留重试，无静默丢弃路径；旧「前台
-#   窗口守卫：切窗=放弃上屏」随直注入退役）。注入通道仍=SendInput
+#   缺省=直接注入（2026-12-24 主人拍板：编辑窗确认制转可选——调试期工具，
+#   功能成熟后日常直投，需要时配置编辑器「语音」页或 conf「语音编辑窗 = 1」
+#   开回）：识别完弹可编辑窗 _VoiceEditor（全仓首个可聚焦窗），主人改字后
+#   Enter 注入**当时**前台（页脚实时显示目标窗标题；Esc=取消；注入失败窗保留
+#   重试，无静默丢弃路径——直注入失败也兜底弹窗带原文）。旧「前台窗口守卫：
+#   切窗=放弃上屏」随直注入退役（勿恢复）。注入通道仍=SendInput
 #   (KEYEVENTF_UNICODE)（11-22 撤除通道按需复活；PIME DLL 管道纯同步、
 #   无异步 TSF commit 面——走注入是已实测可靠的最小面）。状态 UI=语音悬浮
 #   胶囊（_VoiceCapsule，底部居中距底 80，黑色系 A27 修订）：● 录音中/
@@ -194,27 +196,32 @@ def _load_voice_dbl_ms():
 VOICE_DBL_MS = _load_voice_dbl_ms()
 
 
-# 语音上屏编辑窗开关（读 input.conf 的「语音编辑窗」行；缺省开）。2026-12-21
+# 语音上屏编辑窗开关（读 input.conf 的「语音编辑窗」行；缺省关）。2026-12-21
 # 主人提案：识别完不再直注入，先弹可编辑窗（Enter=上屏到当时前台，Esc=取消，
 # 途中可改字）——当日两起丢字事故（切窗守卫弃 260 字 / 注入进不收键的控制台
-# 丢 33 字）的根治。0=退回直注入老行为。模块级读一次，restart-ime.ps1 生效。
-def _load_voice_editor():
+# 丢 33 字）的根治。2026-12-24 主人拍板反转缺省：编辑窗是调试期工具，功能
+# 成熟后日常缺省直投（无此行/=0/=false/=off/关）；确认制转可选，conf 写
+# 「语音编辑窗 = 1」（或配置编辑器「语音」页选「弹出编辑窗」）开回。
+# 每次语音会话现读（与 _local_asr_enabled 现读 voice.json 同口径）——配置
+# 编辑器「保存即生效」，无需重启输入法。
+def _load_voice_editor(path=None):
+    if path is None:
+        path = os.path.join(os.environ.get("LOCALAPPDATA", ""), "lingxi",
+                            "input.conf")
+    val = None  # None=文件无此键（落缺省关）；同键多行=后行覆盖（对齐
+                # server input_conf::parse 同文件同语义）
     try:
-        p = os.path.join(os.environ.get("LOCALAPPDATA", ""), "lingxi", "input.conf")
-        with open(p, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
                     continue
                 k, v = line.split("=", 1)
                 if k.strip().lower() in ("语音编辑窗", "voice_editor"):
-                    return v.strip().lower() not in ("0", "false", "off", "关")
+                    val = v.strip().lower() in ("1", "true", "on", "开")
     except OSError:
         pass
-    return True
-
-
-VOICE_EDITOR_ON = _load_voice_editor()
+    return False if val is None else val
 
 # 中文标点映射（微软拼音常用集；其余半角放行）。省略号/破折号两条按 fcitx5
 # punctuation 的 zh_CN 表补齐（Linux 侧由该模块代劳；2026-12-03 修：此前
@@ -1338,6 +1345,7 @@ GWL_WNDPROC = -4
 WM_SETFONT = 0x0030
 WM_KEYDOWN = 0x0100
 WM_CHAR = 0x0202
+WM_COMMAND = 0x0111
 WM_CTLCOLOREDIT = 0x0133
 DT_CENTER = 0x0001
 
@@ -1854,23 +1862,39 @@ class _VoiceCapsule:
             gdi32.DeleteObject(ft14)
             gdi32.DeleteObject(ft11)
         elif state == "processing":
-            # 整理卡=纯文字：小字「识别中…」（带动画点）+ 转写大字折行
-            ft11, ft14 = f(11), f(14)
-            gdi32.SelectObject(hdc, ft11)
-            gdi32.SetTextColor(hdc, CAP_C_SUB)
-            dots = "识别中" + "." * (1 + int(time.time() * 2.5) % 3)
-            r = wintypes.RECT(round(12 * s), round(6 * s),
-                              round(W - 12 * s), round(22 * s))
-            user32.DrawTextW(hdc, dots, -1, ctypes.byref(r),
-                             DT_SINGLELINE | DT_VCENTER | DT_NOCLIP)
-            gdi32.SelectObject(hdc, ft14)
-            gdi32.SetTextColor(hdc, CAP_C_TEXT)
-            disp = zones.get("disp") or partial[:78]
-            r = wintypes.RECT(round(12 * s), round(24 * s),
-                              round(W - 12 * s), H - round(8 * s))
-            user32.DrawTextW(hdc, disp, -1, ctypes.byref(r),
-                             DT_WORDBREAK)
-            gdi32.DeleteObject(ft11)
+            # 整理卡=纯文字。两种形态（2026-12-24 拆分）：
+            # 无转写文字（本地识别默认关 → partial 恒空的常态）=独占态：
+            # 单行「识别中…」上下左右居中（主人令），14px 主文本色与录音态
+            # 「正在听…」同级；水平按最宽形「识别中...」预留定位——动画点
+            # 增减时文字主体不左右抖动。
+            # 有转写文字（本地识别开才可见）=小字头+转写大字折行（Linux 同款）
+            ft14 = f(14)
+            if not partial:
+                gdi32.SelectObject(hdc, ft14)
+                gdi32.SetTextColor(hdc, CAP_C_TEXT)
+                dots = "识别中" + "." * (1 + int(time.time() * 2.5) % 3)
+                w_max = _text_w(hdc, ft14, "识别中...")
+                r = wintypes.RECT(round((W - w_max) / 2), 0,
+                                  round((W + w_max) / 2), H)
+                user32.DrawTextW(hdc, dots, -1, ctypes.byref(r),
+                                 DT_SINGLELINE | DT_VCENTER | DT_NOCLIP)
+            else:
+                ft11 = f(11)
+                gdi32.SelectObject(hdc, ft11)
+                gdi32.SetTextColor(hdc, CAP_C_SUB)
+                dots = "识别中" + "." * (1 + int(time.time() * 2.5) % 3)
+                r = wintypes.RECT(round(12 * s), round(6 * s),
+                                  round(W - 12 * s), round(22 * s))
+                user32.DrawTextW(hdc, dots, -1, ctypes.byref(r),
+                                 DT_SINGLELINE | DT_VCENTER | DT_NOCLIP)
+                gdi32.SelectObject(hdc, ft14)
+                gdi32.SetTextColor(hdc, CAP_C_TEXT)
+                disp = zones.get("disp") or partial[:78]
+                r = wintypes.RECT(round(12 * s), round(24 * s),
+                                  round(W - 12 * s), H - round(8 * s))
+                user32.DrawTextW(hdc, disp, -1, ctypes.byref(r),
+                                 DT_WORDBREAK)
+                gdi32.DeleteObject(ft11)
             gdi32.DeleteObject(ft14)
         else:  # error
             ft = f(13)
@@ -1912,6 +1936,14 @@ class _VoiceEditor:
                     cls._inst = False  # False=不再重试；调用侧走直注入降级
             return cls._inst or None
 
+    @classmethod
+    def peek(cls):
+        # 不建窗的只读探测（2026-12-24 互斥守卫改用）：开关关时 _voice_start
+        # 不得为查一次在屏态把整窗建起来（UI 线程白起）。仅已建实例才看
+        # is_open——None（未建）/False（初始化失败哨兵）均=不在屏。
+        inst = cls._inst
+        return bool(inst) and inst.is_open()
+
     def __init__(self):
         self._text = ""
         self._on_confirm = None   # (edited_text) 注入回调（服务注入）
@@ -1927,6 +1959,8 @@ class _VoiceEditor:
         self._edit_old_proc = None  # 同地址的 WNDPROC 包装（CallWindowProc 用）
         self._font = None
         self._edit_brush = None
+        self._layouting = False   # EN_CHANGE 防抖：程序化 SetWindowText 期间
+                                  # 不触发 _refit（_on_show 布局序列）
         self._payload_lock = threading.Lock()
         self._hwnd = None
         self._ready = threading.Event()
@@ -2025,6 +2059,35 @@ class _VoiceEditor:
             gdi32.SetBkColor(wp, 0x00252526)
             gdi32.SetTextColor(wp, EDT_C_TEXT)
             return self._edit_brush  # LRESULT=HBRUSH（c_longlong 出参口径）
+        if msg == 0x02E0:  # WM_DPICHANGED：窗被定位/移动到另一 DPI 屏
+            # 拒收 suggested rect（lp；DefWindowProc 默认按它 resize——跨屏
+            # 时把我们刚设的尺寸按新旧 dpi 比例缩掉，2026-12-24 探针实测：
+            # 200% 主屏定位→100% 副屏，252 物理→被缩 126）。尺寸自管：换
+            # scale/字体后按当前文本同步重排（不走 _refit 闸）
+            dpi_x = wp & 0xFFFF
+            new_scale = (dpi_x or 96) / 96.0
+            if abs(new_scale - self._scale) > 0.01:
+                self._scale = new_scale
+                if self._font:
+                    gdi32.DeleteObject(self._font)
+                self._font = _make_font(self._s(14))
+                user32.SendMessageW(self._edit, WM_SETFONT, self._font, 1)
+                self._wa = None  # 换屏重冻工作区
+                self._freeze_wa()
+                try:
+                    self._relayout_now()
+                except Exception:  # noqa: BLE001
+                    _log("ed dpichanged relayout fail")
+            return 0
+        if msg == WM_COMMAND:
+            # 子 EDIT EN_CHANGE → 编辑中自适应重排（2026-12-24 主人令）：
+            # 改字后窗随内容长高/收回。HIWORD(wp)=通知码；lp=控件 hwnd
+            if ((wp >> 16) & 0xFFFF) == 0x0300 and lp == self._edit:  # EN_CHANGE
+                try:
+                    self._refit()
+                except Exception:  # noqa: BLE001 —— 重排失败不影响打字
+                    _log("ed refit fail")
+            return 0
         if msg == WM_MOUSEMOVE:
             x = wintypes.SHORT(lp & 0xFFFF).value
             y = wintypes.SHORT((lp >> 16) & 0xFFFF).value
@@ -2093,71 +2156,111 @@ class _VoiceEditor:
         return max(1, round(v * self._scale))
 
     # ---- 布局与焦点（UI 线程）----
-    def _on_show(self):
-        with self._payload_lock:
-            text = self._text
-        # 焦点抢夺前先记初始目标：此刻前台=开语音时的输入窗（dictation 目标）
-        fg = user32.GetForegroundWindow()
-        if fg and fg != self._hwnd:
-            self._target = fg
-            self._target_title = self._get_title(fg)
-        s = self._scale
-        pad = self._s(10)
-        footer = self._s(34)
-        # ---- 自适应尺寸（2026-12-21 主人提案）：宽按最长行收紧、高按折行
-        # 实测收紧——短文本不再撑满固定大框；超上限回落 EDIT 自带滚动，
-        # 滚动条只在超限时挂（WS_VSCROLL 运行时切换）。量测在物理 DC 上做
-        # （字体按 s 放大），结果除回 s 归逻辑口径。
-        max_w = min(self._s(620), self._max_w())
-        min_w = self._s(340)
-        sb = self._s(20)      # 竖滚动条占位
-        r = wintypes.RECT(0, 0, 0, 0)
+    # 自适应量测（2026-12-24 重构，主人令「长文本不裁字」）：全程物理px 域。
+    # 旧版两根因：①折行量测矩形把已是物理px 的宽又乘一次 s（scale=2 时量测
+    # 宽≈真实宽 2 倍→行数低估一半）；②210 逻辑px 高度死上限（超限本应出
+    # 滚动条，但行数低估后判定永远不过线）→191 字会话 3 行真值被裁。现宽=
+    # 最长行实宽收紧、高=EDIT 控件自报行数（EM_GETLINECOUNT/EM_POSFROMCHAR），
+    # 上限改冻结工作区高 70%，编辑中改字（EN_CHANGE）随内容长高/收回。
+    def _freeze_wa(self):
+        # 冻结目标显示器工作区（幂等；初建定位与上限推导共用）
+        if self._wa:
+            return
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(mi)
+        mon = user32.MonitorFromWindow(self._target or self._hwnd, 2) \
+            or user32.MonitorFromWindow(self._hwnd, 1)
+        if mon and user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            self._wa = (mi.rcWork.left, mi.rcWork.top,
+                        mi.rcWork.right, mi.rcWork.bottom)
+
+    def _max_w_phys(self):
+        # 窗口最大宽（物理px）：冻结工作区宽 − 40 逻辑px 余量，下限 400 逻辑
+        try:
+            if self._wa:
+                w_phys = self._wa[2] - self._wa[0]
+                return max(self._s(400), w_phys - self._s(40))
+        except Exception:  # noqa: BLE001
+            pass
+        return self._s(1280)
+
+    def _text_w_phys(self, text):
+        # 最长逻辑行实宽（物理px，按 14px 字体）
         hdc = user32.GetDC(self._hwnd)
         try:
             f14 = _make_font(self._s(14))
             gdi32.SelectObject(hdc, f14)
             lines = (text or " ").split("\n")
-            tw_phys = max(_text_w(hdc, f14, ln or " ") for ln in lines)
-            w = max(min_w, min(max_w, round(tw_phys / s) + pad * 2 + sb))
-            # 折行高度实测（DT_EDITCONTROL 对齐 EDIT 控件换行口径；量测宽
-            # = EDIT 客户宽 - 滚动条，保证实测行数不小于实际）
-            r = wintypes.RECT(round(pad * s), 0, round((w - pad - sb) * s), 0)
-            user32.DrawTextW(hdc, text or " ", -1, ctypes.byref(r),
-                             DT_WORDBREAK | DT_EDITCONTROL | DT_CALCRECT)
+            tw = max(_text_w(hdc, f14, ln or " ") for ln in lines)
             gdi32.DeleteObject(f14)
+            return tw
         finally:
             user32.ReleaseDC(self._hwnd, hdc)
-        text_h = round(r.bottom / s)
-        # 高：文字实测+余量，下限 ~3 行、上限=旧固定高（主人定案保留，
-        # 超过才出滚动条）
-        h_edit = max(self._s(72), min(self._s(210), text_h + self._s(10)))
-        needs_scroll = text_h + self._s(10) > self._s(210)
-        h = h_edit + footer + pad * 2
-        mi = _MONITORINFO()
-        mi.cbSize = ctypes.sizeof(mi)
-        if not self._wa:
-            mon = user32.MonitorFromWindow(self._target or self._hwnd, 2) \
-                or user32.MonitorFromWindow(self._hwnd, 1)
-            if mon and user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
-                self._wa = (mi.rcWork.left, mi.rcWork.top,
-                            mi.rcWork.right, mi.rcWork.bottom)
+
+    def _measure_fit(self):
+        # EDIT 控件自报内容高（物理px）：末行 y + 行高。前提：文本已装入、
+        # 宽度已就位。DrawText 估算与 EDIT 折行口径有差，高度最终以控件
+        # 自报为准（DrawText 只做 provisional 初值）
+        EM_GETLINECOUNT = 0x00BA
+        EM_LINEINDEX = 0x00BB
+        EM_POSFROMCHAR = 0x00D6
+
+        def _y_of(line):
+            idx = user32.SendMessageW(self._edit, EM_LINEINDEX, line, 0)
+            pt = user32.SendMessageW(self._edit, EM_POSFROMCHAR, idx, 0)
+            # restype=c_longlong（860 行既有签名）：32 位进程返回值只有 eax
+            # 有效、edx 是寄存器垃圾——先截回 32 位再拆（首次消费返回值，
+            # 2026-12-24 探针实测踩中：EM_GETLINECOUNT 返回 1.7e18 巨数）
+            idx &= 0xFFFFFFFF
+            pt &= 0xFFFFFFFF
+            return ctypes.c_short((pt >> 16) & 0xFFFF).value
+
+        n = user32.SendMessageW(self._edit, EM_GETLINECOUNT, 0, 0)
+        n &= 0xFFFFFFFF
+        if n < 1:
+            n = 1
+        y_last = _y_of(n - 1)
+        line_h = (_y_of(1) - _y_of(0)) if n >= 2 else 0
+        if line_h <= 0:
+            # 单行：字体单行高兜底
+            hdc = user32.GetDC(self._hwnd)
+            try:
+                f14 = _make_font(self._s(14))
+                gdi32.SelectObject(hdc, f14)
+                r = wintypes.RECT(0, 0, 0, 0)
+                user32.DrawTextW(hdc, "字", -1, ctypes.byref(r), DT_CALCRECT)
+                gdi32.DeleteObject(f14)
+            finally:
+                user32.ReleaseDC(self._hwnd, hdc)
+            line_h = r.bottom or self._s(18)
+        return y_last + line_h, line_h
+
+    def _pos_for(self, w, h):
+        # 初建定位：工作区内水平居中、底边距 80 逻辑px（12-21 定案）。
+        # refit 不走这里（锚定当前窗矩形）
         if self._wa:
             l, t, r2, b = self._wa
             x = max(l + 4, min((l + r2) // 2 - w // 2, r2 - w - 4))
-            y = max(t + 4, b - h - self._s(80))
-        else:
-            x = y = 100
-        user32.SetWindowPos(self._hwnd, -1, x, y, w, h, SWP_SHOWWINDOW)
-        user32.MoveWindow(self._edit, pad, pad,
-                          w - pad * 2, h - footer - pad * 2, True)
-        if self._font:
-            gdi32.DeleteObject(self._font)
-        self._font = _make_font(self._s(14))
-        user32.SendMessageW(self._edit, WM_SETFONT, self._font, 1)
-        user32.SetWindowTextW(self._edit, text)
-        # 滚动条按需挂/摘（主人 12-21：文字多才出滚动块）。开窗后新增文字
-        # 超界靠 ES_AUTOVSCROLL 滚动、条不现（下次会话重新判定）——v1 不做
-        # 逐键重排
+            return x, max(t + 4, b - h - self._s(80))
+        return 100, 100
+
+    def _layout(self, w, h_edit, needs_scroll, show, x, y):
+        # 统一落位（初建与 refit 共用）：w/h_edit 物理px、(x,y)=窗口左上。
+        # 窗尺寸/位置、EDIT 摆位、页脚命中矩形、滚动条按需挂摘、重绘。
+        pad = self._s(10)
+        footer = self._s(34)
+        h = h_edit + footer + pad * 2
+        user32.SetWindowPos(self._hwnd, -1, x, y, w, h,
+                            SWP_NOACTIVATE | (SWP_SHOWWINDOW if show else 0))
+        user32.MoveWindow(self._edit, pad, pad, w - pad * 2, h_edit, True)
+        bw, bh = self._s(72), self._s(22)
+        by = h - footer + (footer - bh) // 2
+        bx2 = w - pad - bw                    # 取消
+        bx1 = bx2 - self._s(8) - bw           # 上屏
+        self._clicks = [
+            (bx1, by, bx1 + bw, by + bh, self._do_confirm),
+            (bx2, by, bx2 + bw, by + bh, self._do_cancel),
+        ]
         try:
             style = user32.GetWindowLongW(self._edit, GWL_STYLE)
             style = (style | WS_VSCROLL) if needs_scroll else (style & ~WS_VSCROLL)
@@ -2167,20 +2270,102 @@ class _VoiceEditor:
                                 | SWP_FRAMECHANGED)
         except Exception:  # noqa: BLE001
             pass
-        # 页脚按钮命中矩形（绘制同款坐标；上屏/取消给鼠标流：用户切到目标
-        # 窗核对后点按钮即可，不必把焦点抓回编辑窗）
-        bw, bh = self._s(72), self._s(22)
-        by = h - footer + (footer - bh) // 2
-        bx2 = w - pad - bw                    # 取消
-        bx1 = bx2 - self._s(8) - bw           # 上屏
-        self._clicks = [
-            (bx1, by, bx1 + bw, by + bh, self._do_confirm),
-            (bx2, by, bx2 + bw, by + bh, self._do_cancel),
-        ]
         user32.InvalidateRect(self._hwnd, None, True)
+        return h
+
+    def _edit_h_cap(self):
+        # 编辑区高度上限（物理px）= 冻结工作区高 70% − 页脚/内边距
+        # （2026-12-24 撤 210 逻辑px 死上限——主人令长文本完整可见）
+        pad = self._s(10)
+        footer = self._s(34)
+        if self._wa:
+            wa_h = self._wa[3] - self._wa[1]
+            return max(self._s(72), int(wa_h * 0.7) - footer - pad * 2)
+        return self._s(210)
+
+    def _on_show(self):
+        with self._payload_lock:
+            text = self._text
+        # 焦点抢夺前先记初始目标：此刻前台=开语音时的输入窗（dictation 目标）
+        fg = user32.GetForegroundWindow()
+        if fg and fg != self._hwnd:
+            self._target = fg
+            self._target_title = self._get_title(fg)
+        self._freeze_wa()
+        s = self._scale
+        pad = self._s(10)
+        footer = self._s(34)
+        sb = self._s(20)      # 竖滚动条占位
+        # 宽 = 最长行实宽 + 内边距×2 + 滚动条预留（物理px 量测，逻辑域夹取
+        # [340, max_w]——与 12-21 收紧口径一致，不再二次缩放）
+        tw = self._text_w_phys(text)
+        max_w = min(self._s(620), self._max_w_phys())
+        w = round(max(self._s(340),
+                      min(max_w, round((tw + pad * 2 + sb) / s))) * s)
+        h_min = self._s(72)   # 下限 ~3 行（12-21 定案不变）
+        self._layouting = True
+        try:
+            # 先隐窗给 provisional 尺寸 → 装文本 → EDIT 自报行数 → 终布局。
+            # 程序化 SetWindowText 会触发 EN_CHANGE，_layouting 闸挡住
+            self._layout(w, h_min, False, False,
+                         *self._pos_for(w, h_min + footer + pad * 2))
+            if self._font:
+                gdi32.DeleteObject(self._font)
+            self._font = _make_font(self._s(14))
+            user32.SendMessageW(self._edit, WM_SETFONT, self._font, 1)
+            user32.SetWindowTextW(self._edit, text)
+            needed, _lh = self._measure_fit()
+            cap = self._edit_h_cap()
+            h_edit = max(h_min, min(cap, needed + self._s(8)))
+            needs_scroll = needed + self._s(8) > cap
+            self._layout(w, h_edit, needs_scroll, True,
+                         *self._pos_for(w, h_edit + footer + pad * 2))
+        finally:
+            self._layouting = False
         self._take_focus()
         user32.SetTimer(self._hwnd, 1, 300, None)  # 目标刷新常驻帧
         self._refresh_target()
+
+    def _refit(self):
+        # 编辑中自适应（EN_CHANGE 驱动）入口：程序化布局期（_layouting）与
+        # 确认中不触发。纯重排见 _relayout_now（WM_DPICHANGED 路径同步调
+        # 它，不能被本闸挡——SetWindowPos 过程中 _layouting 恒 True）
+        if self._layouting or self._confirming:
+            return
+        self._relayout_now()
+
+    def _relayout_now(self):
+        # 按当前文本重排：宽随最长行、高随行数、超上限挂滚动条。底边锚定
+        # 不跳动、水平中心不变（页脚按钮不位移感）
+        s = self._scale
+        pad = self._s(10)
+        footer = self._s(34)
+        sb = self._s(20)
+        n = user32.GetWindowTextLengthW(self._edit)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(self._edit, buf, n + 1)
+        text = buf.value
+        tw = self._text_w_phys(text)
+        max_w = min(self._s(620), self._max_w_phys())
+        w = round(max(self._s(340),
+                      min(max_w, round((tw + pad * 2 + sb) / s))) * s)
+        rc = wintypes.RECT()
+        user32.GetWindowRect(self._hwnd, ctypes.byref(rc))
+        old_w, bottom = rc.right - rc.left, rc.bottom
+        # 先按新宽摆 EDIT（同当前高）→ 折行按新宽发生 → 再实测
+        user32.MoveWindow(self._edit, pad, pad, w - pad * 2,
+                          rc.bottom - rc.top - footer - pad * 2, True)
+        needed, _lh = self._measure_fit()
+        h_min = self._s(72)
+        cap = self._edit_h_cap()
+        h_edit = max(h_min, min(cap, needed + self._s(8)))
+        needs_scroll = needed + self._s(8) > cap
+        h = h_edit + footer + pad * 2
+        x = rc.left + (old_w - w) // 2        # 水平中心不变
+        if self._wa:
+            x = max(self._wa[0] + 4, min(x, self._wa[2] - w - 4))
+        y = max((self._wa[1] + 4) if self._wa else 4, bottom - h)
+        self._layout(w, h_edit, needs_scroll, True, x, y)
 
     def _take_focus(self):
         # 后台进程直调 SetForegroundWindow 会被前台锁拒绝——经典解法：
@@ -2236,19 +2421,6 @@ class _VoiceEditor:
         if self._target:
             return fg == self._target
         return bool(fg) and fg != self._hwnd
-
-    def _max_w(self):
-        try:
-            mon = user32.MonitorFromWindow(self._hwnd, 2)
-            mi = _MONITORINFO()
-            mi.cbSize = ctypes.sizeof(mi)
-            if mon and user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
-                w_phys = mi.rcWork.right - mi.rcWork.left
-                return max(self._s(400), int(w_phys / self._scale)
-                           - self._s(40))
-        except Exception:  # noqa: BLE001
-            pass
-        return self._s(1280)
 
     def _get_title(self, hwnd):
         buf = ctypes.create_unicode_buffer(48)
@@ -3235,11 +3407,18 @@ class LingxiTextService(TextService):
             self._assoc_pending = False  # off / 判负：停
         self._arm_assoc_poll()
 
-    # ---- A24 语音会话（Linux VOICE.md 同款 op；上屏经编辑窗确认制）----
+    # ---- A24 语音会话（Linux VOICE.md 同款 op；上屏缺省直投，编辑窗可选）----
     def _voice_start(self):
         # 编辑窗互斥：窗在屏时忽略新语音触发（单例窗只有一份文本区，新
-        # 会话 ready 重开会覆盖未确认草稿）。Esc 收窗 / Enter 上屏后再说
-        ed = _VoiceEditor.get() if VOICE_EDITOR_ON else None
+        # 会话 ready 重开会覆盖未确认草稿）。Esc 收窗 / Enter 上屏后再说。
+        # 2026-12-24 起与开关值解耦（开关关也用 peek 探测——防主人切到
+        # 直投后，在屏编辑窗里的未确认草稿被新会话覆盖）；peek 只读不建窗，
+        # 探到在屏才 get()（此时必有已建实例，get 只回不建）
+        ed = None
+        if _VoiceEditor.peek():
+            ed = _VoiceEditor.get()
+        elif _load_voice_editor():
+            ed = _VoiceEditor.get()
         if ed is not None and ed.is_open():
             _log("voice start blocked: editor open")
             cap = _VoiceCapsule.get()
@@ -3401,11 +3580,13 @@ class LingxiTextService(TextService):
             # 吞，静默收窗。
 
     def _voice_present(self, text, llm):
-        # 识别完成呈现：编辑窗在役→弹窗等确认；conf 关或窗口初始化失败
-        # （get()=None 哨兵）→直注入降级（宁可注入也不丢字）。on_confirm/
+        # 识别完成呈现（2026-12-24 缺省直投）：conf「语音编辑窗」开（或配置
+        # 编辑器「语音」页选「弹出编辑窗」）→弹窗等确认；关=直注入。
+        # 无静默丢弃路径：直注入失败也兜底弹窗带原文（主人可改后重试），
+        # 窗口初始化失败（get()=None 哨兵）才退回纯 ✗ 提示。on_confirm/
         # on_cancel 在编辑窗 UI 线程回调——_voice_poll 本就跑在胶囊/候选
         # 窗 UI 线程，pipe._io_lock 串行，同线程序
-        if VOICE_EDITOR_ON:
+        if _load_voice_editor():
             ed = _VoiceEditor.get()
             if ed is not None:
                 ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
@@ -3415,8 +3596,12 @@ class LingxiTextService(TextService):
         if _send_text(text):
             self._voice_commit(text)
             _log("voice done %d 字 llm=%d" % (len(text), llm))
-        else:
-            self._voice_error("文本注入失败（前台窗口可能拒绝输入）")
+            return
+        _log("direct inject fail, editor fallback reopen")
+        self._voice_error("文本注入失败（前台窗口可能拒绝输入）")
+        ed = _VoiceEditor.get()
+        if ed is not None:
+            ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
 
     def _voice_commit(self, text):
         # 上屏兑现（旧 ready 分支原样搬来）：语音走普通 commit（input 空
@@ -3427,13 +3612,13 @@ class LingxiTextService(TextService):
     def _voice_on_confirm(self, text):
         # 编辑窗 UI 线程回调：窗已隐、前台应已归还，text=主人确认（可能改过）
         # 的最终文本。目标窗校验不过 / 注入失败 → ✗ 提示+编辑窗原地重开
-        # （文本还在，可改后重试；没有静默丢弃路径）
+        # （文本还在，可改后重试；没有静默丢弃路径）。重开不判开关——回调
+        # 发生时编辑窗必在役（会话已选了确认制路径）
         ed = _VoiceEditor.get()
         if ed is not None and not ed.ensure_target_front():
             _log("voice editor confirm target lost, reopen")
             self._voice_error("目标窗口未能回到前台，未注入")
-            if VOICE_EDITOR_ON:
-                ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
+            ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
             return
         if _send_text(text):
             self._voice_commit(text)
@@ -3441,10 +3626,8 @@ class LingxiTextService(TextService):
             return
         _log("voice editor confirm inject fail, reopen")
         self._voice_error("上屏失败：目标窗口可能拒绝输入")
-        if VOICE_EDITOR_ON:
-            ed = _VoiceEditor.get()
-            if ed is not None:
-                ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
+        if ed is not None:
+            ed.open(text, self._voice_on_confirm, self._voice_on_cancel)
 
     def _voice_on_cancel(self):
         _log("voice editor cancel")

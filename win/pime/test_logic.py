@@ -4,6 +4,7 @@
 # 2026-11-28 master A14 撤除，用例同步退役；重排（rerank）用例保留。
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -1209,8 +1210,10 @@ m._send_text = lambda t: (_inject.append(t), True)[1]
 m.user32.GetForegroundWindow = lambda: FG[0]
 fake_ed = FakeEditor()
 m._VoiceEditor.get = lambda: fake_ed
-_memo_ve = m.VOICE_EDITOR_ON
-m.VOICE_EDITOR_ON = True
+# 开关桩（2026-12-24 撤 VOICE_EDITOR_ON 常量改现读）：段首默认开保持既有
+# 确认制用例语义（产品缺省已反转直投——关态/缺省行为见 96/98b 专项）
+_memo_loader = m._load_voice_editor
+m._load_voice_editor = lambda path=None: True
 VCleared = []
 
 
@@ -1615,11 +1618,11 @@ check("v fallback commit",
       [r for r in p6.reqs if r.get("op") == "commit"],
       [{"op": "commit", "text": "降级直注"}])
 
-# 96. conf「语音编辑窗=0」→ 直注入老行为（不开编辑窗）
+# 96. conf「语音编辑窗=0」→ 直注入（2026-12-24 起也是产品缺省行为，98b 专测）
 clear()
 _inject.clear()
 fake_ed.opened.clear()
-m.VOICE_EDITOR_ON = False
+m._load_voice_editor = lambda path=None: False
 m._VoiceEditor.get = lambda: fake_ed
 p7 = FakePipe([], router=voice_router(
     [{"ok": True, "state": "recording"},
@@ -1630,7 +1633,7 @@ fake_cap.cbs[4]()
 fake_cap.cbs[4]()
 check("v conf off no editor", fake_ed.opened, [])
 check("v conf off injects", _inject, ["关开关直注"])
-m.VOICE_EDITOR_ON = True
+m._load_voice_editor = lambda path=None: True
 
 # 97. 编辑窗在屏时双击触发被忽略（互斥：单例窗只有一份文本区，防新会话
 #     ready 重开覆盖未确认草稿）
@@ -1669,7 +1672,88 @@ fake_ed.cancel()              # 清场：Esc 收窗
 check("v fail cancel no commit",
       [r for r in p8.reqs if r.get("op") == "commit"], [])
 svc.pipe = p
-m.VOICE_EDITOR_ON = _memo_ve
+m._load_voice_editor = _memo_loader
+
+# 98b. 缺省直投（2026-12-24 主人拍板：编辑窗确认制转可选、缺省关）：
+#      ready 直接注入+commit+ctx，不开编辑窗
+clear()
+_inject.clear()
+fake_ed.opened.clear()
+m._load_voice_editor = lambda path=None: False
+p9 = FakePipe([], router=voice_router(
+    [{"ok": True, "state": "recording"},
+     {"ok": True, "state": "ready", "text": "缺省直投"}]))
+svc.pipe = p9
+_ctx_memo = svc.ctx
+dbl_tap()
+fake_cap.cbs[4]()      # recording 轮询
+fake_cap.cbs[4]()      # ready 轮询（直投）
+check("v default direct no editor", fake_ed.opened, [])
+check("v default direct injects", _inject, ["缺省直投"])
+check("v default direct commit",
+      [r for r in p9.reqs if r.get("op") == "commit"],
+      [{"op": "commit", "text": "缺省直投"}])
+check("v default direct ctx", len(svc.ctx) > len(_ctx_memo), True)
+
+# 98c. 缺省直投 + 注入失败 → ✗ 提示 + 编辑窗兜底带原文（无静默丢弃路径
+#      随直投模式保留；窗也建不起来才纯 ✗）
+clear()
+_inject.clear()
+fake_ed.opened.clear()
+p9.reqs.clear()        # 98b 的 commit 断言已验过，清账再跑失败路径
+_memo_send = m._send_text
+m._send_text = lambda t: (_inject.append(t), False)[1]
+dbl_tap()
+fake_cap.cbs[4]()      # 轮询（脚本驻留 ready=首次轮询即交付 → 直投失败路径）
+check("v direct fail no commit",
+      [r for r in p9.reqs if r.get("op") == "commit"], [])
+check("v direct fail editor fallback",
+      [t for t, _, _ in fake_ed.opened], ["缺省直投"])
+check("v direct fail toast", fake_cap.cap_calls[-1],
+      ("err", "文本注入失败（前台窗口可能拒绝输入）"))
+m._send_text = _memo_send
+fake_ed.cancel()       # 清场收窗
+
+# 98d. 编辑窗在屏 + 开关已切直投 → 双击仍互斥（peek 只读探测与开关值
+#      解耦——防在屏草稿被新会话覆盖；peek 不建窗）
+clear()
+p.reqs.clear()
+fake_ed.opened.clear()
+_memo_peek = m._VoiceEditor.peek
+m._VoiceEditor.peek = lambda: fake_ed.visible
+fake_ed.visible = True
+dbl_tap()
+check("v mutex off-switch no start",
+      sum(1 for r in p.reqs if r.get("op") == "voice_start"), 0)
+fake_ed.visible = False
+m._VoiceEditor.peek = _memo_peek   # 恢复真 classmethod（del 会连真的一并删掉）
+m._load_voice_editor = lambda path=None: True
+svc.pipe = p
+
+# 98e. _load_voice_editor 合同（2026-12-24）：缺省关；1/true/on/开（中文键与
+#      voice_editor 别名）=开；0/false/off/关=关；未知值落缺省；注释行/
+#      未知键不生效；后行覆盖前行
+m._load_voice_editor = _memo_loader   # 撤桩：合同用例必须打真函数
+_vd = tempfile.mkdtemp(prefix="lingxi-ve-t")
+_vp = os.path.join(_vd, "input.conf")
+check("v loader missing file", m._load_voice_editor(_vp), False)
+for _body, _want in (
+    ("", False),
+    ("# 语音编辑窗 = 1\n", False),
+    ("方案 = 全拼\n语音编辑窗 = 1\n", True),
+    ("方案 = 全拼\nvoice_editor = on\n", True),
+    ("语音编辑窗 = true\n", True),
+    ("语音编辑窗 = 开\n", True),
+    ("语音编辑窗 = 0\n", False),
+    ("voice_editor = off\n", False),
+    ("语音编辑窗 = 关\n", False),
+    ("语音编辑窗 = 也许\n", False),
+    ("语音编辑窗 = 1\n语音编辑窗 = 0\n", False),
+):
+    with open(_vp, "w", encoding="utf-8") as f:
+        f.write(_body)
+    check("v loader case", m._load_voice_editor(_vp), _want)
+shutil.rmtree(_vd, ignore_errors=True)
 
 # ---- ROADMAP #32/#33 收尾轮（2026-12-22）键驱回归 --------------------------
 # 99. #32 迟到 poll：transact 让出 GIL 期间 key 线程终结（Esc）——修前迟到

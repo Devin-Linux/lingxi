@@ -120,23 +120,29 @@
   HKCU Run 开机自启一并收进 voice.json `local_asr` 总开关（缺=关，
   编辑器页2「本地识别」开关写它；关=不注入 ASR URL 转写直走云端，
   开=原自启行为恢复；README 正文 ≤60s 口径同步对齐）。
+  2026-12-24：**直投缺省轮（主人拍板）**——①上屏缺省两端反转为直投（编辑窗
+  确认制转可选：调试期工具，功能成熟后日常直投；conf 显式「语音编辑窗 = 1」
+  开回，win 配置编辑器开关写同一把钥匙；server `input_conf` 缺省值与 win 前端
+  现读缺省同步翻转，E2E 基线段显式 =0 断言零扰动）；②配置编辑器三页化（原
+  「大模型」页按功能拆分：页1 逐键重排 / 页2 语音〔① 识别 ② 整理 ③ 上屏方式
+  开关〕/ 页3 模型配置，页签引用全量改口径）；③win 编辑窗自适应重构（高度改
+  EDIT 控件自报、上限=工作区高 70%、编辑中 EN_CHANGE 跟随——修 12-21 版
+  scale=2 量测二次缩放 + 210 死上限致长文本裁字）；④win 胶囊 processing
+  无转写独占态居中（14px 主文本色与「正在听…」同级）。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
-  ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；同日修复轮
-  +1=Ready 限期；22 日 A28 语音对齐轮
+  ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
+  input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
-  win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-22
-  win 吸收轮实跑；server lib +3=A28/A29 win 可见新增〔Confirming/
-  voice_confirm/静音停 conf 档位/poll panel 标志〕，lxjson 旧版移植按
+  win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-24
+  直投缺省轮实跑全绿；server lib 口径 12-22 吸收轮 +3=A28/A29 win 可见新增
+  〔Confirming/voice_confirm/静音停 conf 档位/poll panel 标志〕，lxjson 旧版移植按
   「未知键跳过」兼容）；`ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
-  E2E 171 项（2026-12-23 A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL
-  注入/poll 带 panel=true/录音态 preedit 零提示〕；基线段注入 panel=0=
-  无扩展环境兜底口径——真机 GNOME 扩展是常驻订阅者；编辑窗/静音等段
-  连跑全绿；逐键 preedit 计时敏感项
-  贴线抖动=在案已知噪声，server 实测 shijian p50 6.25ms 与历史同型；
-  历史构成：12-22 A28 +9 → 12-16 A18/A19 +5 → 12-10 A25 +1 → 12-08 合并轮 +2；C1 7/7；
-  语音假录音竞态/直连延迟/逐键往返项轮次间漂移=已知噪声）。状态文件全程 /tmp 隔离，
-  **跑前无需备份**；E2E 收尾按 environment.d 恢复生产环境。
+  E2E 171 项（Linux 侧；基线段显式「语音编辑窗 = 0」断言零扰动）；
+  win test_logic **334**（314 + 12-24 直投缺省轮 +20=直投全链路/失败兜底/
+  互斥解耦/loader 合同；undo 系 4 例既有失败 stash 对照在案）；编辑器
+  SelfTest/AutoSaveTest PASS（+input.conf 上屏开关读写回路）。状态文件全程
+  /tmp 隔离，**跑前无需备份**；E2E 收尾按 environment.d 恢复生产环境。
 - 扩展/会话环境改动受 GNOME 登录期缓存限制：装完/改完需**注销重登**一次
   （不是重启 fcitx5），详见 [INSTALL.md](INSTALL.md)。
 - 已知限制与优先级见 [ROADMAP.md](ROADMAP.md)。

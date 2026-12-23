@@ -491,12 +491,14 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   Linux 可配 `VoiceHotkey` 自定义触发键（A25 2026-12-10 缺省空=不启用，硬编码备用键同日撤除）；win 侧仅双击左 Ctrl
   （组合态点按放行不触发，语音只从空闲态开录；纯修饰键转发存在宿主差异，
   Shift 可达而 Ctrl 个别窗口零转发——备胎组合键同 Linux）。轮询：Linux 每 120ms、
-  win 每 300ms `voice_poll`，`ready` 后上屏——**两端同为编辑窗确认制**：
-  识别整理完成 server 转 Confirming 弹可编辑窗（Linux=GTK3 助手
+  win 每 300ms `voice_poll`，`ready` 后上屏——**缺省直投（2026-12-24 主人
+  拍板两端缺省反转）**；「语音编辑窗 = 1」
+  （确认制可选，2026-12-22~23 曾两端现役）时识别整理完成 server 转
+  Confirming 弹可编辑窗（Linux=GTK3 助手
   `lingxi-voice-editor`，文本 stdin 管道传入；win=_VoiceEditor 自绘窗），
   Enter=上屏/注入到当时前台（Linux 上屏到确认时刻焦点 IC，2026-12-22 对齐
   win 2026-12-21 定案——切窗守卫退役，见 FEATURES 语音输入行与
-  AI_PLAN-WIN §6.6；「语音编辑窗 = 0」直投）。目标 IC 三级选取=焦点 IC→
+  AI_PLAN-WIN §6.6）。目标 IC 三级选取=焦点 IC→
   确认中每拍记录的目标 IC（foreach 身份核对=存活校验）→最近非编辑窗，
   **编辑窗自身 IC 一律排除**（它是 GTK 客户端、退场前占住 mostRecent，
   首版实机文本 commit 进已隐窗全无痕迹）。
@@ -544,10 +546,11 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   自我纠正只留最终说法、口述步骤结构化为分行列表、中英混合保留英文原文；
   输出做长度（去换行 1/4～2 倍+30 字）、CJK 比例、拒绝语校验，
   不合格回退 ASR 原文。
-- **状态**：`Idle → Recording → Processing → Confirming → Ready/Error →（poll 取走）Idle`
-  （Confirming=编辑窗确认制，2026-12-22；`voice_confirm` 改后文本→Ready、
+- **状态**：`Idle → Recording → Processing → (Confirming) → Ready/Error →（poll 取走）Idle`
+  （Confirming=编辑窗确认制，**2026-12-24 起可选**——conf「语音编辑窗 = 1」
+  才转入，缺省直投；2026-12-22 引入时曾缺省；`voice_confirm` 改后文本→Ready、
   `voice_cancel`→Idle、助手异常退出→Error「编辑窗已关闭，未上屏」；
-  「语音编辑窗 = 0」或 F9 改写会话跳过 Confirming 直达 Ready）；
+  直投路径或 F9 改写会话跳过 Confirming 直达 Ready）；
   `cancel` 用 generation 使在途结果失效；失焦取消录音（识别中+编辑窗开时
   会话存活，结果照常转 Confirming）。
 - **数据**：临时 WAV 全程内存直传（`LINGXI_VOICE_KEEP_WAV=1` 排障时才落

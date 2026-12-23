@@ -108,10 +108,11 @@ pub struct Config {
     /// 低于视为静音。麦克风增益差异大，太小如 0.002 会被底噪顶住、太大
     /// 会把小声说话当静音，实机不对再调。
     pub silence_rms: f32,
-    /// 语音上屏编辑窗确认制（2026-12-22，input.conf「语音编辑窗」缺省开）：
-    /// 普通听写完成不直投，转 Confirming 弹助手窗。启动期定性（from_env 读
-    /// input_conf；改后重启 server 生效——测试可直写 false 隔离，进程级
-    /// env/OnceLock 全局态不适合热检查）。
+    /// 语音上屏编辑窗确认制（input.conf「语音编辑窗」；2026-12-24 起缺省
+    /// 关=直投，conf 显式 1 = 转确认制）：普通听写完成若开则转 Confirming
+    /// 弹助手窗，关则直投 Ready。启动期定性（from_env 读 input_conf；改后
+    /// 重启 server 生效——测试可直写 false 隔离，进程级 env/OnceLock 全局
+    /// 态不适合热检查）。
     pub editor_commit: bool,
     /// Ready 无人取件限期秒数（2026-12-23 实机楔死自愈：addon 轮询链断则
     /// ready 永挂——server 侧到期归 Idle。测试调小加速）。
@@ -362,10 +363,10 @@ pub struct Status {
     /// 语音多行提交开关（input.conf「语音多行提交」，2026-11-22，缺省开）：
     /// 开时 addon 摊开提交保留整理输出分行（40ms/段独立成帧），0 压平单行。
     pub multiline_commit: bool,
-    /// 编辑窗确认制开关（input.conf「语音编辑窗」，2026-12-22，缺省开）：
-    /// 随 poll 下发 addon——失焦/切窗时 addon 据此决定 processing 会话存活
-    /// （开=存活，ready 转 confirming 弹编辑窗）或取消（关=直投路径，防错
-    /// 窗上屏）。
+    /// 编辑窗确认制开关（input.conf「语音编辑窗」，随 poll 下发 addon）：
+    /// 失焦/切窗时 addon 据此决定 processing 会话存活（开=存活，ready 转
+    /// confirming 弹编辑窗）或取消（关=直投路径，防错窗上屏）。2026-12-24
+    /// 起缺省关（直投）。
     pub editor_commit: bool,
     /// 录音中最新块 RMS 电平（0..1 归一 = rms/32768.0，与静音阈值同量纲）。
     /// win 候选窗浮标音量条消费（2026-12-20，参考 WowType 浮条）；Linux
@@ -756,11 +757,12 @@ impl Shared {
                 inner.state.elapsed_ms = rec_ms;
                 match result {
                     Ok((text, raw, used_llm)) => {
-                        // 编辑窗确认制（2026-12-22）：普通听写 + cfg.editor_commit
-                        // （from_env 读 input.conf「语音编辑窗」，缺省开）→ 不直投，
-                        // 转 Confirming 弹助手窗；助手缺失/启动失败回退 Ready 直投
-                        // （addon 无感）。F9 改写会话不接编辑窗（原地替换依赖原
-                        // IC surrounding text，且失败即不动的语义与确认制正交）。
+                        // 编辑窗确认制（2026-12-22 两端对齐；2026-12-24 起
+                        // cfg.editor_commit 缺省关=直投，conf 显式「语音
+                        // 编辑窗 = 1」才转 Confirming 弹助手窗）：助手缺失/
+                        // 启动失败回退 Ready 直投（addon 无感）。F9 改写会
+                        // 话不接编辑窗（原地替换依赖原 IC surrounding text，
+                        // 且失败即不动的语义与确认制正交）。
                         if edit_target.is_none() && shared.cfg.editor_commit {
                             inner.state.text = text.clone();
                             inner.state.raw = raw.clone();
