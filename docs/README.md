@@ -131,7 +131,7 @@
   无转写独占态居中（14px 主文本色与「正在听…」同级）。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
-  input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数；22 日 A28 语音对齐轮
+  input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
   win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-24
