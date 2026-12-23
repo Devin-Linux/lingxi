@@ -1046,7 +1046,7 @@ $xamlStr = @'
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <ListBox x:Name="lstCleanup" Grid.Column="0" Height="64" Margin="0,0,12,0"/>
+                  <ListBox x:Name="lstCleanup" Grid.Column="0" Height="100" Margin="0,0,12,0"/>
                   <StackPanel Grid.Column="1" Margin="0,0,12,0">
                     <ComboBox x:Name="poolCleanup" HorizontalAlignment="Stretch"/>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
