@@ -118,6 +118,15 @@ static size_t utf8_char_count(const std::string &s);
 // P3-C1: addon 官方配置（fcitx5 Configuration 机制: ~/.config/fcitx5/conf/lingxi.conf）。
 // 默认值 = 空串 = 构造时的默认解析（socket=$XDG_RUNTIME_DIR/lingxi.sock、
 // command=~/.local/bin/lingxi-server），不配置时行为与硬编码时代逐字节一致。
+
+/// 设置界面启动器路径（$HOME/.local/bin/lingxi-settings；install.sh 装入）。
+/// HOME 缺失返回空串（ExternalOption 空命令 = configtool 点击无效果，不炸）。
+static std::string settingsLauncherPath() {
+    const char *home = std::getenv("HOME");
+    if (!home || !*home) return std::string();
+    return std::string(home) + "/.local/bin/lingxi-settings";
+}
+
 FCITX_CONFIGURATION(
     LingxiConfig,
     Option<std::string> socketPath{this, "SocketPath", "Socket Path",
@@ -141,7 +150,13 @@ FCITX_CONFIGURATION(
     // P4 第二批 语音编辑: F9 = 用语音改写上一段上屏（说改法 → LLM 改写 →
     // 原地替换）。F9 曾是 V1 语音键（V1.3 起 Alt+Space/右 Alt 接管后闲置），
     // 语义同族；次要功能放远键可接受。
-    Option<bool> voiceEditF9{this, "VoiceEditF9", "F9 Voice Edit Hotkey", true};);
+    Option<bool> voiceEditF9{this, "VoiceEditF9", "F9 Voice Edit Hotkey", true};
+    // 2026-12-24 设置界面入口：fcitx5 配置工具「灵犀」附加组件页出现启动按钮
+    // （ExternalOption → configtool 抽取命令拉起，对位 win 任务栏右键→「配置」）。
+    // 路径按 $HOME 运行时拼（不硬编码机器路径）；安装器未就位时点击无效果，
+    // 应用网格入口 org.lingxi.Settings.desktop 恒可用。
+    ExternalOption openSettings{this, "OpenSettings", "打开灵犀设置",
+                                settingsLauncherPath()};);
 
 // A25 自定义语音触发键解析。fcitx 自带 Key 串解析是大小写敏感旧口径
 //（"Control+Alt+V" / "CTRL_ALT_V" 可，"Ctrl+Alt+V" / "Alt+Space" 不可），
@@ -219,7 +234,8 @@ static std::string voiceStopHint(const LingxiConfig &config) {
 
 /// 2026-12-22 两端对齐：读 input.conf「语音双击毫秒」（win 前端
 /// _load_voice_dbl_ms 同键同义）——双击窗宽，缺省 500，0=禁开录（录音中
-/// 单击停不受影响）。启动读一次，fcitx5 重启生效（addon 无热重载面）。
+/// 单击停不受影响）。原为启动读一次、fcitx5 重启生效；2026-12-24 起设置
+/// 界面可改——reloadConfig/setConfig 时一并重读（ReloadAddonConfig 热生效）。
 static int loadVoiceDoubleMs() {
     const char *xdg = std::getenv("XDG_CONFIG_HOME");
     std::string base;
@@ -447,6 +463,7 @@ public:
         // 否则热重载后被删掉的键会残留旧值。
         config_.load(raw, true);
         client_.reconfigure(config_.socketPath.value(), config_.serverCommand.value());
+        voice_dbl_ms_ = loadVoiceDoubleMs();
     }
 
     // P3-C1: 官方配置机制（configtool 运行时保存走 setConfig 推送）
@@ -454,6 +471,7 @@ public:
     void setConfig(const RawConfig &raw) override {
         config_.load(raw, true);
         client_.reconfigure(config_.socketPath.value(), config_.serverCommand.value());
+        voice_dbl_ms_ = loadVoiceDoubleMs();
     }
     // A25: ReloadAddonConfig（fcitx5 dbus）→ 重读官方 conf，改配置免重启 fcitx5。
     void reloadConfig() override { loadConfigFromDisk(); }

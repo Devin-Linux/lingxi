@@ -126,7 +126,7 @@
 **同日降噪三延伸到候选侧**：联想候选文本同过此门槛——单字接续（词典成组
 词剩字「的」、前缀兄弟延伸剩字「词」）不再下发，挖掘/删除照常。
 
-开关在 input.conf（桌面快捷方式「灵犀输入法配置」同文件）：
+开关在 input.conf（「灵犀输入法设置」联想组同键；2026-12-24 起不必手改）：
 
 ```text
 句尾联想 = 1    # 缺省 0；热重载即生效，无需重启
@@ -220,23 +220,23 @@ V 态**继续输入**（算式连续性优先），选别的格式用鼠标点�
 | `LINGXI_LLM_API_KEY` | 未设 | 鉴权 key（语音回落链用；非空即带 `Authorization: Bearer` 头并走系统 curl 传输） |
 | `LINGXI_LLM_MODEL` | 未设 | 请求体 `model` 字段（语音回落链用；云端 API 必填） |
 | `LINGXI_VOICE_PY_GUIDE` | 关 | `=1` 整理 prompt 附转写逐字读音（S2 已否决路线，仅供复现实验） |
-| `LINGXI_VOICE_LLM_CHAIN` | `~/.config/lingxi/cloud-llm.conf` | 语音整理云端**兜底链文件**（Linux 桌面快捷方式"灵犀云端模型配置"可编辑；win=`%LOCALAPPDATA%\lingxi\cloud-llm.conf`——右键菜单→「配置」打开两页编辑器「灵犀输入法配置」，win 侧本文件为编辑器按清单+勾选生成的服务链，勿手改）。文件有效时整链取代上方单端点配置；见下节 |
+| `LINGXI_VOICE_LLM_CHAIN` | `~/.config/lingxi/cloud-llm.conf` | 语音整理云端**兜底链文件**（两端入口=「灵犀输入法设置」云端模型组 / win 任务栏右键→「配置」打开「灵犀输入法配置」；本文件为设置按清单+勾选生成的服务链，勿手改）。文件有效时整链取代上方单端点配置；见下节 |
 
 云端接入要点（2026-11-05 吸收 win 侧"端点即配置"机制）：
 
 - **兜底链**：按节列平台，按序兜底——某平台挂了/超时/key 错自动换下一个；
   填 key 保存即生效（server 每次整理前现读文件，无需重启）。文件缺失/无有效
-  平台 → 回退环境变量单端点。打开方式：Linux 桌面快捷方式"灵犀云端模型配置"
-  （即 `~/.config/lingxi/cloud-llm.conf`）；win=任务栏中/英图标右键→「配置」
-  （两页编辑器「灵犀输入法配置」：win 侧 `cloud-llm.conf`/`cloud-asr.conf`
-  均为编辑器按清单 `cloud-models.conf` + 页1 勾选排序生成的服务链，勿手改，
-  唯一常驻入口）。
-  **整理链现役=
+  平台 → 回退环境变量单端点。打开方式：两端「灵犀输入法设置/配置」图形入口
+  （清单/使用分离：`cloud-models.conf` 清单按平台一行 + 「语音」页①② 勾选
+  排序生成两条服务链 `cloud-llm.conf`/`cloud-asr.conf`，勿手改——2026-12-24
+  起 Linux 与 win 同构；Linux 桌面快捷方式也已换装为设置界面）。
+  **整理链现役（win）=
   纯云端两级，本地节默认不在链**（2026-12-21 主人拍板撤本地整理退路——断网
-  时无需整理，两云失败自动上屏 ASR 原文；需要时在编辑器页2 加本地平台勾入，
-  生成的链文件头注有恢复样例，详见 VOICE §LINGXI_VOICE_LLM_CHAIN）。Linux
-  同一快捷方式还打开 `cloud-asr.conf`（云端语音识别兜底链，本地 whisper 全挂
-  才上云，见 VOICE.md §3；win=编辑器页1② 勾选排序生成）；
+  时无需整理，两云失败自动上屏 ASR 原文；生成的链文件头注有恢复样例，详见
+  VOICE §LINGXI_VOICE_LLM_CHAIN）。**Linux 本机保留「本地兜底」节点勾选在链尾**
+  （2026-12-24 主人选定：迁移零行为变化，:8080 是 4B 级与 win 1.7B 不同；要撤
+  在设置里移出勾选即可）；云端语音识别兜底链 `cloud-asr.conf` 同为设置生成
+  （本地 whisper 全挂才上云，见 VOICE.md §3）；
 - 端点即配置：`LINGXI_VOICE_LLM_URL`（语音整理，未设回落 `LINGXI_LLM_URL`）
   指向任意 OpenAI 兼容 `/v1/chat/completions` 服务，本地/云零代码切换；
 - 平台节可选字段 `extra`（A7，2026-11-22 起）：单行 JSON 对象逐平台注入请求体
@@ -435,11 +435,24 @@ pkill -x lingxi-server                  # 重启生效（下次输入自动拉�
 
 ## 7. 配置
 
+**图形入口 =「灵犀输入法设置」**（2026-12-24，`settings/`，GTK4+libadwaita 随系统
+主题）：四页——**输入**（双拼方案/模糊音/联想开关与门槛/语音热键）、**逐键重排**
+（:8080 状态+「模型控制台」跳转、local-llm.conf 端点、联想筛选）、**语音**（① 云端
+识别链勾选排序+本地 whisper 模型 ② 云端整理链勾选排序 ③ 上屏方式单选〔直接上屏
+=缺省 / 弹编辑窗确认制〕+静音停/整理深度/多行提交）、**模型配置**（本地两族状态+
+whisper 模型+浏览任意 ggml+本地识别开关；云端模型清单按平台一行：地址/key/extra
+共用、整理识别模型与超时分列，测试整理口/删除/调序）。改动即存、保存即生效：
+input.conf 键 server 300ms 热重载、addon 热键写后 D-Bus ReloadAddonConfig、两条
+云端链 server 每次调用现读。入口=应用网格（`org.lingxi.Settings`）/ fcitx5 配置
+工具「灵犀」页按钮 / 桌面快捷方式。逐文件口径不变（下表；设置写的就是它们）：
+
 | 配置 | 路径 | 内容 |
 |---|---|---|
-| addon | `~/.config/fcitx5/conf/lingxi.conf` | `SocketPath`、`ServerCommand`（空=默认）、`VoiceCtrlDouble`（双击左 Ctrl 语音热键）、`VoiceEditF9`（F9 语音编辑）、`VoiceHotkey`（自定义语音触发键，空=不启用；格式如 `Alt+Space` / `Ctrl+Alt+V`，大小写不敏感） |
+| addon | `~/.config/fcitx5/conf/lingxi.conf` | `SocketPath`、`ServerCommand`（空=默认）、`VoiceCtrlDouble`（双击左 Ctrl 语音热键）、`VoiceEditF9`（F9 语音编辑）、`VoiceHotkey`（自定义语音触发键，空=不启用；格式如 `Alt+Space` / `Ctrl+Alt+V`，大小写不敏感）；写后 `ReloadAddonConfig` 即时生效 |
 | addon 注册 | `~/.local/share/fcitx5/addon/lingxi.conf` | `OnDemand=False` 等（安装时生成） |
 | 输入方案 | `~/.config/lingxi/input.conf` | 双拼方案 + 模糊音（R9，见 §7b；改后即热生效）；路径可用 `LINGXI_INPUT_CONF` 覆盖（换机/测试用，E2E 的 /tmp 隔离即靠它） |
+| 云端模型清单 | `~/.config/lingxi/cloud-models.conf` | 设置私有清单，server 不读——按平台一行（地址/key/extra 共用，整理/识别模型与超时分列）；勾选序生成两条服务链（生成物勿手改） |
+| 云端服务链 | `~/.config/lingxi/cloud-llm.conf` + `cloud-asr.conf` | server 每次调用现读=保存即生效；2026-12-24 起为设置按清单生成的产物 |
 | 学习/LLM | 环境变量 | 见 §4 与 §6；改后重启 server |
 
 历史注记：AI 行带样式 `band.json` 已随 2026-11-28 续写撤除（A14）失去

@@ -129,6 +129,17 @@
   EDIT 控件自报、上限=工作区高 70%、编辑中 EN_CHANGE 跟随——修 12-21 版
   scale=2 量测二次缩放 + 210 死上限致长文本裁字）；④win 胶囊 processing
   无转写独占态居中（14px 主文本色与「正在听…」同级）。
+  同日：**「灵犀输入法设置」Linux 图形设置落地（主人令「参考 Windows 界面、
+  按此系统 UI 设置」）**——`settings/` GTK4+libadwaita 随系统主题四页（输入
+  〔Linux 独有：双拼/模糊音/联想/语音热键〕+逐键重排+语音+模型配置，后三页
+  对位 win 三页编辑器条目）；改动即存保存即生效（不挂退出保存钩子=win
+  AutoSaveTest 事故教训）；云端配置清单/使用分离移植（清单 cloud-models.conf
+  server 不读、勾选序生成两链、首启迁移只写清单不动两链，节名合并+本地兜底
+  占位 local 保留勾选〔:8080 忽略 model 字段实测探针〕）；:8080 只读+模型控制台
+  跳转、:9081 开关转发官方脚本；入口=应用网格+fcitx5 配置工具 ExternalOption
+  按钮（addon OpenSettings 选项）+桌面快捷方式换装（原「灵犀云端模型配置」
+  .bak 留档）；C1 专项改备份→恢复主人 addon conf（界面落地后 conf 是主人会
+  改的文件）；详见 FEATURES §1「配置界面」行与 USAGE §7。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
   input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮

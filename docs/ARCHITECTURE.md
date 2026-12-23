@@ -86,7 +86,8 @@ fcitx5 进程
 | addon 库 | `~/.local/lib/fcitx5/liblingxi.so` | 用户级安装；`Library=` 写绝对路径 |
 | addon 注册 | `~/.local/share/fcitx5/addon/lingxi.conf` | `OnDemand=False`；`Configurable=True` |
 | 输入法条目 | `~/.local/share/fcitx5/inputmethod/lingxi.conf` | `Addon=lingxi`；`Configurable=True`（缺了配置接线会失效） |
-| addon 配置 | `~/.config/fcitx5/conf/lingxi.conf` | `SocketPath`、`ServerCommand`（空=默认）、`VoiceCtrlDouble`（双击左 Ctrl 语音，默认开；A24 改双击+改键，窗 500ms）、`VoiceHotkey`（自定义语音触发键，A25 缺省空=不启用，硬编码 Alt+Space/Ctrl+Alt+V 同日撤除）；可选文件，保存过配置才生成 |
+| addon 配置 | `~/.config/fcitx5/conf/lingxi.conf` | `SocketPath`、`ServerCommand`（空=默认）、`VoiceCtrlDouble`（双击左 Ctrl 语音，默认开；A24 改双击+改键，窗 500ms）、`VoiceHotkey`（自定义语音触发键，A25 缺省空=不启用，硬编码 Alt+Space/Ctrl+Alt+V 同日撤除）、`OpenSettings`（ExternalOption 启动按钮 → fcitx5 配置工具「灵犀」页拉起 `lingxi-settings`，2026-12-24；无 save 值）；可选文件，保存过配置才生成 |
+| 设置界面 | `~/.local/lib/lingxi-settings/`（`lxconf.py` 逻辑 + `lingxi-settings.py` UI）+ `~/.local/bin/lingxi-settings` 启动器 + `~/.local/share/applications/org.lingxi.Settings.desktop` | 2026-12-24「灵犀输入法设置」四页（输入/逐键重排/语音/模型配置）；改动即存：input.conf 300ms 热重载、addon conf 写后 ReloadAddonConfig、两链 server 现读；`--dry-run` 无头自检（只读） |
 | 行带样式 | `~/.config/lingxi/band.json` | **已退役**（AI 行带随 2026-11-28 续写撤除消失，A14；残留文件无消费方） |
 | 会话环境 | `~/.config/environment.d/90-input-method.conf` | GTK/Qt/XMODIFIERS 等 + `LINGXI_*`（LLM 端点/常驻 ASR/云端链）——LINGXI_* 生产权威注入点，登录时生效 |
 
@@ -401,12 +402,17 @@ query **恒带 `"partial":true`**（§5；server 侧前缀块计算约 +0.1ms，
   key → 系统 curl 子进程（`https.rs`，TLS/证书/代理交给系统）。失败一律
   Err → 既有降级语义（语音回退 ASR 原文），不弹错误。
 - 语音兜底链（`llm_chain.rs`，主人定案多平台防单点故障）：链文件按节列
-  平台（Linux=`~/.config/lingxi/cloud-llm.conf`，桌面快捷方式可编辑；
-  win=`%LOCALAPPDATA%\lingxi\cloud-llm.conf`，任务栏中/英图标右键→「配置」
-  唯一常驻入口），cleanup/rewrite 按序传输兜底；文件有效取代 env 单端点，
+  平台（Linux=`~/.config/lingxi/cloud-llm.conf`；win=`%LOCALAPPDATA%\lingxi\
+  cloud-llm.conf`），cleanup/rewrite 按序传输兜底；文件有效取代 env 单端点，
   每次调用前现读（改 key 保存即生效）；垃圾输出不算传输失败，走既有
-  sanitize 语义。2026-12-21 主人拍板整理链纯云端两级、本地节默认撤出链
-  （断网无需整理，失败上屏 ASR 原文；需要时链尾自行加回）。
+  sanitize 语义。win 侧 2026-12-21 拍板整理链纯云端两级、本地节默认撤出链
+  （断网无需整理，失败上屏 ASR 原文）；**Linux 本机保留「本地兜底」节点勾选
+  在链尾**（2026-12-24 主人选定，迁移零行为变化）。**两端图形入口**：
+  win=WPF「灵犀输入法配置」三页；Linux=2026-12-24「灵犀输入法设置」
+  （`settings/`，GTK4+libadwaita）——清单/使用分离同构：清单
+  `cloud-models.conf`（server 不读）按平台一行，勾选序生成两条服务链
+  （`cloud-llm.conf` 整理 + `cloud-asr.conf` 识别），逻辑函数与 win
+  `edit-llm-config.ps1` 同语义移植（`settings/lxconf.py`）。
 - 历史注记：P2 用户记忆（`server/src/memory.rs`，memory.jsonl + few-shot）与
   续写 `enhance.rs` 已于 2026-11-28 随 ⇥ 续写撤除整链删除（FEATURES §4 A14）
   ——记忆唯一 LLM 消费方就是续写 prompt；盘上 memory.jsonl 数据不动成档案。

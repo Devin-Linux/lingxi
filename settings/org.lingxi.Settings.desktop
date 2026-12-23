@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=灵犀输入法设置
+Name[en]=Lingxi IM Settings
+GenericName=输入法设置
+Comment=双拼方案/模糊音/联想/语音热键/逐键重排端点/语音识别整理链/云端模型——改动即存、保存即生效
+Exec=__PREFIX__/bin/lingxi-settings
+Icon=lingxi
+Terminal=false
+Categories=Settings;X-GNOME-InputMethodSettings;
+Keywords=lingxi;灵犀;输入法;拼音;双拼;模糊音;联想;语音;识别;整理;大模型;whisper;配置;设置;
+StartupNotify=true
+X-KDE-ParentApp=lingxi

@@ -120,9 +120,10 @@ v 开头 V 模式     Ctrl+. 全/半角          Shift 点按 中/英
 
 | 配置 | 路径 | 生效方式 |
 |---|---|---|
+| **图形设置界面「灵犀输入法设置」**（四页：输入/逐键重排/语音/模型配置） | 应用网格 / fcitx5 配置工具「灵犀」页 / 桌面快捷方式 | 改动即存、保存即生效 |
 | 输入方案（全拼/小鹤/自然码/微软）/模糊音/联想开关/语音整理深度 | `~/.config/lingxi/input.conf` | 热重载，改完即生效 |
-| fcitx5 addon（语音热键等） | `~/.config/fcitx5/conf/lingxi.conf` | 重启 fcitx5 |
-| 云端兜底链（LLM 整理链 + 云端识别链） | `~/.config/lingxi/cloud-llm.conf` + `cloud-asr.conf` | 保存即生效 |
+| fcitx5 addon（语音热键等） | `~/.config/fcitx5/conf/lingxi.conf` | `ReloadAddonConfig` 即时；重启 fcitx5 兜底 |
+| 云端模型清单 `cloud-models.conf` + 服务链（整理 `cloud-llm.conf` + 识别 `cloud-asr.conf`） | `~/.config/lingxi/` | server 每次调用现读；清单=设置私有，两链=设置按勾选生成的产物（勿手改） |
 
 模糊音可选组：zh-z ch-c sh-s n-l l-r f-h an-ang en-eng in-ing ian-iang uan-uang（`all`=全开，缺省关）。
 
@@ -164,7 +165,7 @@ bash scripts/install-voice.sh --cuda
 |---|---|
 | 犀语音LLM | 本地 whisper 语音识别服务 开/关 |
 | 灵犀输入法 LLM | 本地大模型（候选重排+语音整理共用）开/关/切换 |
-| 灵犀云端模型配置 | 编辑云端兜底链（LLM 整理链 + 云端语音识别链），填 key 保存即生效 |
+| 灵犀输入法设置 | 图形设置界面（原「灵犀云端模型配置」2026-12-24 换装：两链已是设置按清单生成的服务链，手改会被覆盖） |
 
 重登后验证：
 

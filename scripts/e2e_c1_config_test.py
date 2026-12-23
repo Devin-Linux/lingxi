@@ -51,6 +51,13 @@ e = None
 
 def main():
     global e
+    # 2026-12-24 加固：设置界面落地后 ~/.config/fcitx5/conf/lingxi.conf 是
+    # 「主人会改的文件」（语音热键等）——开跑先备份，收尾恢复原文件；
+    # 只有原本就无配置文件时才走删除路径（负路径法语义不变）。
+    conf_backup = None
+    if os.path.exists(CONF):
+        with open(CONF, encoding="utf-8") as f:
+            conf_backup = f.read()
     e = E2E()
     e.connect_ic()
     e.focus_in()
@@ -108,8 +115,12 @@ def main():
     check("步骤2: 服务端无新打点（配置的命令不存在，server 未被拉起写日志）",
           not log_has_new("你好", base))
 
-    # ---- 3. 恢复默认 ----
-    os.remove(CONF)
+    # ---- 3. 恢复 ----
+    if conf_backup is None:
+        os.remove(CONF)
+    else:
+        with open(CONF, "w", encoding="utf-8") as f:
+            f.write(conf_backup)
     restart_fcitx5()
     # fcitx5 重启后 server 可能残缺: 主动恢复一个默认配置 server
     subprocess.Popen([os.path.expanduser("~/.local/bin/lingxi-server")],

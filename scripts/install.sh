@@ -54,6 +54,38 @@ ln -sf "$ROOT/scripts/sync-typing-data.sh" "$PREFIX/bin/lingxi-sync"
 # 缺失时自动回退直投。text-input stdin 管道传入，不落盘）
 install -Dm755 "$ROOT/scripts/voice-editor.py" "$PREFIX/bin/lingxi-voice-editor"
 
+# 设置界面（2026-12-24「灵犀输入法设置」，GTK4+libadwaita，四页）：
+# 逻辑+界面拷贝部署（不用软链——仓库搬家不失效）；启动器进 PATH 供
+# fcitx5 配置工具 ExternalOption 与桌面入口拉起。
+if [ -d "$ROOT/settings" ]; then
+    settings_dir="$PREFIX/lib/lingxi-settings"
+    install -d "$settings_dir"
+    install -m644 "$ROOT/settings/lxconf.py" "$ROOT/settings/lingxi-settings.py" "$settings_dir/"
+    cat > "$PREFIX/bin/lingxi-settings" <<LAUNCHER
+#!/usr/bin/env bash
+exec python3 "$settings_dir/lingxi-settings.py" "\$@"
+LAUNCHER
+    chmod +x "$PREFIX/bin/lingxi-settings"
+    apps_dir="$HOME/.local/share/applications"
+    mkdir -p "$apps_dir"
+    sed "s|__PREFIX__|$PREFIX|g" "$ROOT/settings/org.lingxi.Settings.desktop" > "$apps_dir/org.lingxi.Settings.desktop"
+    command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps_dir" 2>/dev/null || true
+    # 桌面旧快捷方式「灵犀云端模型配置」（文本编辑器开两链）→ 换成设置界面
+    # （两链自 2026-12-24 起为设置按清单生成的服务链，手改会被覆盖，旧入口收敛）。
+    # 幂等：已是设置界面入口则不动；原文件留 .bak。
+    desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/桌面")"
+    old_link="$desktop_dir/lingxi-cloud-llm.desktop"
+    if [ -f "$old_link" ] && ! grep -q "lingxi-settings" "$old_link"; then
+        cp "$old_link" "$old_link.bak"
+        sed -i -e "s|^Name=.*|Name=灵犀输入法设置|" \
+               -e "s|^GenericName=.*|GenericName=输入法设置|" \
+               -e "s|^Comment=.*|Comment=双拼/模糊音/联想/语音热键/逐键重排端点/云端识别整理链/云端模型——改动即存、保存即生效|" \
+               -e "s|^Exec=.*|Exec=$PREFIX/bin/lingxi-settings|" \
+               -e "s|^Icon=.*|Icon=lingxi|" "$old_link"
+        echo "桌面快捷方式已换为设置界面（原文件留 $old_link.bak）"
+    fi
+fi
+
 echo "[3/5] 构建并安装 fcitx5 addon"
 if [ ! -f addon/build/CMakeCache.txt ]; then
     cmake -S addon -B addon/build -G Ninja \
@@ -133,6 +165,14 @@ echo "[5/5] 安装后自检（词典 + M1 用例 + 在线探针 + addon 注册�
 if ! "$PREFIX/bin/lingxi-server" --check; then
     echo "自检失败：词典/M1 用例未过——输入法装了也不能正常出词，请先解决再使用。" >&2
     exit 1
+fi
+# ⓪ 设置界面无头自检（--dry-run 只读打印路径/迁移预演/当前值，不写盘不弹窗）
+if [ -x "$PREFIX/bin/lingxi-settings" ]; then
+    if "$PREFIX/bin/lingxi-settings" --dry-run >/dev/null 2>&1; then
+        echo "设置界面自检通过（--dry-run）"
+    else
+        echo "警告: lingxi-settings --dry-run 失败（设置界面可能不可用，不影响输入法本体）。" >&2
+    fi
 fi
 # ② 直接 socket 探针：临时端点拉起刚装的 server（状态文件全隔离不碰生产），
 #    走 health 握手核验版本一致且词条数达标——P0#3"旧二进制残留"在安装期现形。

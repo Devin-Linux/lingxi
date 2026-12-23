@@ -15,6 +15,8 @@ sudo apt install -y cmake ninja-build libfcitx5core-dev fcitx5-extra-utils
 现役部署为 4B 实例 @ **:8080**（见 §3.2）。没有也能用纯词库。
 可选：语音输入另需 whisper.cpp 运行时 + 中文模型；用 `scripts/install-voice.sh`
 用户级安装（不 sudo，见 §3.1），录音需要 `parec`（PipeWire/Pulse）或 `arecord`。
+设置界面（2026-12-24「灵犀输入法设置」）依赖 `python3-gi` + `gir1.2-gtk-4.0` +
+`gir1.2-adw-1`——Ubuntu 桌面版预装，无额外步骤。
 
 ## 2. 词典
 
@@ -339,12 +341,14 @@ bash scripts/install.sh        # 构建 + 安装 + 环境/扩展 + 重启
 # 2. 回退 kimpanel 补丁
 bash scripts/apply-kimpanel-patch.sh --uninstall
 
-# 3. 删二进制/addon/配置
-rm -f ~/.local/bin/lingxi ~/.local/bin/lingxi-server
+# 3. 删二进制/addon/配置/设置界面
+rm -f ~/.local/bin/lingxi ~/.local/bin/lingxi-server ~/.local/bin/lingxi-settings
 rm -f ~/.local/lib/fcitx5/liblingxi.so
+rm -rf ~/.local/lib/lingxi-settings
 rm -f ~/.local/share/fcitx5/addon/lingxi.conf
 rm -f ~/.local/share/fcitx5/inputmethod/lingxi.conf
 rm -f ~/.config/fcitx5/conf/lingxi.conf
+rm -f ~/.local/share/applications/org.lingxi.Settings.desktop
 # 从 fcitx5 profile 的组里移除 lingxi，重启 fcitx5
 
 # 4. 语音运行时（可选；不删也不影响纯拼音）
@@ -355,8 +359,8 @@ rm -f "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/桌面")/灵犀输入�
 # 桌面开关/自启项（灵犀语音LLM 等）属机外安排、随时会调整：按实物为准，卸载时按需手删
 
 # 5. 云端模型配置（含 API key，属个人敏感数据；不用云端才删）
-rm -f "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/桌面")/lingxi-cloud-llm.desktop"
-rm -f ~/.config/lingxi/cloud-llm.conf ~/.config/lingxi/cloud-asr.conf
+rm -f "$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/桌面")"/lingxi-cloud-llm.desktop{,.bak}
+rm -f ~/.config/lingxi/cloud-llm.conf ~/.config/lingxi/cloud-asr.conf ~/.config/lingxi/cloud-models.conf
 ```
 
 词典目录 `~/.local/share/lingxi/cn_dicts` 与 `data/` 按需保留/删除

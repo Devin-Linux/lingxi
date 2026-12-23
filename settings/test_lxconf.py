@@ -1,0 +1,562 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""灵犀输入法设置——逻辑层单测（移植 win edit-llm-config.ps1 的 SelfTest/AutoSaveTest
+用例 + Linux 两处细化）。全程临时目录，绝不指向真实配置。
+
+跑法: python3 settings/test_lxconf.py   （或 python3 -m unittest discover settings）
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+sys_dir = Path(__file__).resolve().parent
+import sys  # noqa: E402
+
+sys.path.insert(0, str(sys_dir))
+
+import lxconf  # noqa: E402
+from lxconf import (Paths, conf_row, chain_rows, extra_error, find_platform,
+                    fuzzy_parse, fuzzy_spec, load_all, move_sel, prune_sel,
+                    read_addon_conf, read_conf_file, read_input_conf,
+                    read_local_llm, read_voice_json, save_all, save_conf_file,
+                    set_input_key, set_voice_local_asr, set_voice_model,
+                    write_addon_keys, write_local_llm)
+
+
+def make_paths(root: Path) -> Paths:
+    cfg = root / "config"
+    data = root / "data"
+    (cfg / "lingxi").mkdir(parents=True, exist_ok=True)
+    (data / "lingxi" / "voice").mkdir(parents=True, exist_ok=True)
+    return Paths.from_env(env={
+        "XDG_CONFIG_HOME": str(cfg),
+        "XDG_DATA_HOME": str(data),
+        # LINGXI_* 均不设 → 走 config_home/data_home 缺省
+    })
+
+
+class TestConfIO(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-io-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_roundtrip_two_platforms_in_order(self):
+        text = ("# 注释行\n[MiMo]\n名称 = MiMo\n地址 = https://a.example/v1/chat/completions\n"
+                "模型 = mimo-v2.6-flash\nkey = sk-a\n超时 = 8000\n\n"
+                "[DeepSeek]\nname = DeepSeek\nurl = https://b.example/chat/completions\n"
+                "model = deepseek-flash\napi_key = sk-b\n")
+        f = self.tmp / "chain.conf"
+        f.write_text(text, encoding="utf-8")
+        rows = read_conf_file(f)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual((rows[0]["name"], rows[0]["url"], rows[0]["model"],
+                          rows[0]["key"], rows[0]["timeout"]),
+                         ("MiMo", "https://a.example/v1/chat/completions",
+                          "mimo-v2.6-flash", "sk-a", "8000"))
+        self.assertEqual((rows[1]["name"], rows[1]["key"], rows[1]["timeout"]),
+                         ("DeepSeek", "sk-b", ""))
+
+    def test_quotes_unknown_fields_empty_url_section(self):
+        f = self.tmp / "loose.conf"
+        f.write_text("[A]\nurl = \"https://a.example/x\"\n未知字段 = 忽略\nkey = 'sk-a'\n\n"
+                     "[B]\n名称 = 空地址节\n\n[C]\nurl = https://c.example\n", encoding="utf-8")
+        rows = read_conf_file(f)
+        self.assertEqual(len(rows), 3)  # 解析层不丢节（server load_file 丢空地址节在收链时）
+        self.assertEqual(rows[0]["url"], "https://a.example/x")
+        self.assertEqual(rows[0]["key"], "sk-a")
+        self.assertEqual(rows[1]["sec"], "B")
+
+    def test_save_writes_bak_and_fields_and_0600(self):
+        f = self.tmp / "reg.conf"
+        f.write_text("[old]\n名称 = 旧\n", encoding="utf-8")
+        os.chmod(f, 0o644)
+        rows = [conf_row(sec="MiMo", name="MiMo", url="https://a/x", llm_model="m1",
+                         llm_timeout="10000", key="sk-a", extra='{"thinking":{"type":"disabled"}}'),
+                conf_row(sec="B", name="B", url="https://b/x", asr_model="a1", asr_timeout="6000")]
+        save_conf_file(f, rows, ["# 头"])
+        back = read_conf_file(f)
+        self.assertEqual(back[0]["llm_model"], "m1")
+        self.assertEqual(back[0]["extra"], '{"thinking":{"type":"disabled"}}')
+        self.assertEqual(back[0]["timeout"], "")       # 链字段不串角色列
+        self.assertEqual(back[1]["asr_timeout"], "6000")
+        self.assertEqual(back[1]["llm_model"], "")
+        txt = f.read_text(encoding="utf-8")
+        self.assertTrue(txt.startswith("# 头\n"))
+        self.assertIn("整理超时 = 10000", txt)
+        self.assertIn("识别超时 = 60000" if False else "识别超时 = 6000", txt)
+        self.assertNotIn("extra", txt.split("[B]")[1].split("[")[0])  # extra 只进有值的行
+        self.assertTrue((self.tmp / "reg.conf.bak").exists(), ".bak 备份")
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o644, "已存在文件权限保留")
+        # 新文件缺省 0600（含 API key）
+        f2 = self.tmp / "new.conf"
+        save_conf_file(f2, rows, ["# 头"])
+        self.assertEqual(os.stat(f2).st_mode & 0o777, 0o600)
+
+    def test_atomic_write_no_partial_reads(self):
+        # 写盘经临时文件+rename：目录里不应残留 .tmp（ except crash 路径）
+        f = self.tmp / "x.conf"
+        save_conf_file(f, [conf_row(name="A", url="https://a")], None)
+        self.assertEqual([q.name for q in self.tmp.iterdir() if q.suffix == ".tmp"], [])
+
+
+class TestMigration(unittest.TestCase):
+    """首启迁移：从两链重建清单（Linux 节名合并 + 本地兜底占位）。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-mig-"))
+        self.p = make_paths(self.tmp)
+        self.llm_text = (
+            "# 灵犀云端大模型兜底链（旧头注释保留在原文件）\n\n"
+            "[MiMo]\n名称 = MiMo\n地址 = https://a.example/v1/chat/completions\n"
+            "模型 = chat-m\nkey = ka\n超时 = 10000\nextra = {\"thinking\":{\"type\":\"disabled\"}}\n\n"
+            "[DeepSeek]\n名称 = DeepSeek\n地址 = https://b.example/chat/completions\n"
+            "模型 = mb\nkey = kb\n超时 = \n\n"
+            "[本地兜底]\n名称 = 本地4B\n地址 = http://127.0.0.1:8080\n模型 =\nkey =\n\n超时 = 10000\n")
+        self.asr_text = (
+            "# 云端识别链\n\n[MiMo]\n名称 = MiMo 云端语音识别\n"
+            "地址 = https://a.example/v1/chat/completions\n模型 = asr-m\nkey = ka\n超时 = 25000\n")
+        self.p.cloud_llm.write_text(self.llm_text, encoding="utf-8")
+        self.p.cloud_asr.write_text(self.asr_text, encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_rebuild_merges_by_section_and_keeps_chains(self):
+        store = load_all(self.p, migrate_write=True)
+        # 节名合并：MiMo 一行带双角色（asr 链的「MiMo 云端语音识别」名称并自 [MiMo] 节）
+        self.assertEqual(len(store.registry), 3, f"三平台一行一个: {store.registry}")
+        momo = find_platform(store.registry, sec="MiMo")
+        self.assertIsNotNone(momo)
+        self.assertEqual(momo["name"], "MiMo")
+        self.assertEqual(momo["llm_model"], "chat-m")
+        self.assertEqual(momo["llm_timeout"], "10000")
+        self.assertEqual(momo["asr_model"], "asr-m")
+        self.assertEqual(momo["asr_timeout"], "25000")
+        self.assertEqual(momo["url"], "https://a.example/v1/chat/completions")
+        self.assertEqual(momo["key"], "ka")
+        # 本地兜底：模型留空 → 占位 local 保留勾选（决策 #3：保持原样勾选）
+        local = find_platform(store.registry, sec="本地兜底")
+        self.assertEqual(local["llm_model"], lxconf.LOCAL_MODEL_PLACEHOLDER)
+        self.assertEqual(local["url"], "http://127.0.0.1:8080")
+        # 勾选态 = 原链节序
+        self.assertEqual(store.sel_llm, ["MiMo", "DeepSeek", "本地4B"])
+        self.assertEqual(store.sel_asr, ["MiMo"])
+        self.assertTrue(store.migrated)
+        # 清单已落盘
+        self.assertTrue(self.p.cloud_models.exists())
+        # **两链字节未动**（迁移只写清单）
+        self.assertEqual(self.p.cloud_llm.read_text(encoding="utf-8"), self.llm_text)
+        self.assertEqual(self.p.cloud_asr.read_text(encoding="utf-8"), self.asr_text)
+        # 清单回读字段完好
+        rows = read_conf_file(self.p.cloud_models)
+        self.assertEqual(rows[0]["llm_model"], "chat-m")
+        self.assertEqual(rows[0]["asr_model"], "asr-m")
+        self.assertEqual(rows[2]["llm_model"], "local")
+
+    def test_dry_run_migrate_does_not_write(self):
+        store = load_all(self.p, migrate_write=False)
+        self.assertTrue(store.migrated)
+        self.assertFalse(self.p.cloud_models.exists(), "预演不写盘")
+        self.assertEqual(len(store.registry), 3)
+
+    def test_new_format_registry_adopts_handedited_chains(self):
+        load_all(self.p, migrate_write=True)  # 先迁移落清单
+        # 新格式清单在场：外部手改链 → 重开收编（新平台导入 + 勾选）
+        self.p.cloud_llm.write_text(
+            "[MiMo]\n名称 = MiMo\n地址 = https://a.example/v1/chat/completions\n模型 = chat-m\n"
+            "key = ka\n超时 = 10000\n\n"
+            "[外部新平台]\n名称 = 外部新平台\n地址 = https://new.example/x\n模型 = nm\nkey = kn\n",
+            encoding="utf-8")
+        store = load_all(self.p, migrate_write=True)
+        self.assertFalse(store.migrated)
+        p = find_platform(store.registry, sec="外部新平台")
+        self.assertIsNotNone(p, "链上清单没有的平台按原文导入")
+        self.assertEqual(p["llm_model"], "nm")
+        self.assertIn("外部新平台", store.sel_llm)
+        self.assertEqual(store.sel_asr, ["MiMo"])
+
+
+class TestSaveAll(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-save-"))
+        self.p = make_paths(self.tmp)
+        self.p.cloud_llm.write_text(
+            "[MiMo]\n名称 = MiMo\n地址 = https://a.example/x\n模型 = m1\nkey = k1\n超时 = 10000\n"
+            "extra = {\"thinking\":{\"type\":\"disabled\"}}\n\n"
+            "[DeepSeek]\n名称 = DeepSeek\n地址 = https://b.example/x\n模型 = m2\nkey = k2\n",
+            encoding="utf-8")
+        self.p.cloud_asr.write_text(
+            "[MiMo]\n名称 = MiMo\n地址 = https://a.example/x\n模型 = asr1\nkey = k1\n超时 = 6000\n",
+            encoding="utf-8")
+        self.store = load_all(self.p, migrate_write=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_save_regenerates_both_chains(self):
+        self.store.registry[1]["llm_model"] = "probe-model"
+        self.store.registry[1]["key"] = "probe-key-123"
+        ok, warns = save_all(self.p, self.store, "autosave-probe")
+        self.assertTrue(ok, warns)
+        self.assertEqual(warns, [])
+        llm = read_conf_file(self.p.cloud_llm)
+        asr = read_conf_file(self.p.cloud_asr)
+        self.assertEqual([r["name"] for r in llm], ["MiMo", "DeepSeek"])
+        self.assertEqual(llm[1]["model"], "probe-model")
+        self.assertEqual(llm[1]["key"], "probe-key-123")
+        self.assertEqual(llm[0]["extra"], '{"thinking":{"type":"disabled"}}')
+        self.assertEqual([r["name"] for r in asr], ["MiMo"])
+        self.assertEqual(asr[0]["model"], "asr1")
+        self.assertEqual(asr[0]["timeout"], "6000")
+        self.assertEqual(asr[0]["extra"], "", "extra 不进识别链")
+        self.assertIn("灵犀输入法设置", self.p.cloud_llm.read_text(encoding="utf-8"),
+                      "生成链带生成器头注释")
+
+    def test_reorder_and_unselect_regen(self):
+        move_sel(self.store.sel_llm, 1, 0)
+        self.store.sel_llm.remove("MiMo")
+        ok, _ = save_all(self.p, self.store)
+        self.assertTrue(ok)
+        llm = read_conf_file(self.p.cloud_llm)
+        self.assertEqual([r["name"] for r in llm], ["DeepSeek"])
+
+    def test_prune_when_role_cleared(self):
+        self.store.registry[1]["asr_model"] = ""  # DeepSeek 本无识别模型——先勾入再修剪
+        self.store.sel_asr.append("DeepSeek")
+        warns = prune_sel(self.store)
+        self.assertEqual(len(warns), 1)
+        self.assertNotIn("DeepSeek", self.store.sel_asr)
+        # 清空 MiMo 整理模型 → 整理勾选被移出
+        self.store.registry[0]["llm_model"] = ""
+        warns2 = prune_sel(self.store)
+        self.assertEqual(len(warns2), 1)
+        self.assertNotIn("MiMo", self.store.sel_llm)
+
+    def test_bad_extra_refuses_save(self):
+        self.store.registry[0]["extra"] = "not-json"
+        ok, warns = save_all(self.p, self.store)
+        self.assertFalse(ok)
+        self.assertIn("extra 不是合法 JSON", warns[0])
+        # 磁盘清单未被污染
+        self.assertEqual(read_conf_file(self.p.cloud_models)[0]["extra"],
+                         '{"thinking":{"type":"disabled"}}')
+
+    def test_nonobject_extra_refuses_save(self):
+        self.store.registry[0]["extra"] = "[1,2]"
+        ok, warns = save_all(self.p, self.store)
+        self.assertFalse(ok)
+        self.assertIn("JSON 对象", warns[0])
+
+    def test_external_edit_guard_registry(self):
+        # 晚于基线 2s 的外部写入 → 拒绝整次保存（os.utime 伪造时间差，不真睡 2s）
+        self.p.cloud_models.write_text("# external write\n[X]\n整理模型 = x\n", encoding="utf-8")
+        t = __import__("time").time() - 10.0
+        os.utime(self.p.cloud_models, (t, t))
+        self.store.mtimes["models"] = t - 5.0  # 基线在写入之前
+        ok, warns = save_all(self.p, self.store)
+        self.assertFalse(ok)
+        self.assertIn("外部被修改", warns[0])
+        self.assertIn("external write", self.p.cloud_models.read_text(encoding="utf-8"),
+                      "外部新值未被覆盖")
+
+    def test_external_edit_soft_guard_chains(self):
+        self.p.cloud_llm.write_text("# 手改\n[Z]\n地址 = https://z\n模型 = z\n", encoding="utf-8")
+        t = __import__("time").time() - 10.0
+        os.utime(self.p.cloud_llm, (t, t))
+        self.store.mtimes["llm"] = t - 5.0
+        ok, warns = save_all(self.p, self.store)
+        self.assertTrue(ok, "软守卫不阻塞清单保存")
+        self.assertTrue(any("整理链" in w and "未重生成" in w for w in warns))
+        self.assertIn("# 手改", self.p.cloud_llm.read_text(encoding="utf-8"))
+
+
+class TestInputConf(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-input-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_defaults_match_server(self):
+        cfg = read_input_conf(self.p)
+        self.assertEqual(cfg["scheme"], "全拼")
+        self.assertFalse(cfg["fuzzy"])
+        self.assertTrue(cfg["voice_multiline"])
+        self.assertFalse(cfg["assoc_tail"])
+        self.assertFalse(cfg["assoc_llm_filter"])
+        self.assertEqual(cfg["voice_organize_depth"], "自动")
+        self.assertEqual(cfg["voice_deep_min_chars"], 40)
+        self.assertEqual(cfg["assoc_dict_min_weight"], 50000.0)
+        self.assertEqual(cfg["assoc_min_popup_len"], 2)
+        self.assertEqual(cfg["voice_silence_stop_ms"], 2000)
+        self.assertFalse(cfg["voice_editor"], "12-24 缺省直投")
+        self.assertTrue(cfg["voice_local_asr"])
+        self.assertEqual(cfg["voice_double_tap_ms"], 500)
+
+    def test_parse_keys_and_aliases(self):
+        self.p.input_conf.write_text(
+            "方案 = 小鹤\n模糊音 = zh-z, n-l\n句尾联想 = 1\n联想筛选 = 开\n"
+            "voice_organize_depth = deep\n语音深整阈值 = 80\n联想词库门槛 = 10000\n"
+            "assoc_min_popup_len = 1\n语音静音停毫秒 = 1500\n语音编辑窗 = 1\n"
+            "voice_local_asr = false\n语音双击毫秒 = 300\n", encoding="utf-8")
+        c = read_input_conf(self.p)
+        self.assertEqual(c["scheme"], "小鹤")
+        self.assertEqual(fuzzy_parse(c["fuzzy"]), (False, {"zh-z", "n-l"}))
+        self.assertTrue(c["assoc_tail"])
+        self.assertTrue(c["assoc_llm_filter"])
+        self.assertEqual(c["voice_organize_depth"], "深")
+        self.assertEqual(c["voice_deep_min_chars"], 80)
+        self.assertEqual(c["assoc_dict_min_weight"], 10000.0)
+        self.assertEqual(c["assoc_min_popup_len"], 1)
+        self.assertEqual(c["voice_silence_stop_ms"], 1500)
+        self.assertTrue(c["voice_editor"])
+        self.assertFalse(c["voice_local_asr"])
+        self.assertEqual(c["voice_double_tap_ms"], 300)
+
+    def test_bad_values_fall_to_defaults(self):
+        self.p.input_conf.write_text("方案 = 五笔\n语音静音停毫秒 = 两秒\n语音深整阈值 = 零\n"
+                                     "语音编辑窗 = 也许\n", encoding="utf-8")
+        c = read_input_conf(self.p)
+        self.assertEqual(c["scheme"], "五笔")  # 未知方案原样显示（server 告警回落全拼是运行态）
+        self.assertEqual(c["voice_silence_stop_ms"], 2000)
+        self.assertEqual(c["voice_deep_min_chars"], 40)
+        self.assertFalse(c["voice_editor"], "坏值按缺省（server 同款回落 false）")
+
+    def test_set_key_replace_in_place_lf_crlf_bom(self):
+        for bom in (False, True):
+            for nl in ("\n", "\r\n"):
+                body = nl.join(["# 头注释", "方案 = 全拼", "语音编辑窗 = 0", ""])
+                data = (b"\xef\xbb\xbf" if bom else b"") + body.encode("utf-8")
+                self.p.input_conf.write_bytes(data)
+                set_input_key(self.p, "语音编辑窗", "1")
+                raw = self.p.input_conf.read_bytes()
+                self.assertEqual(raw.startswith(b"\xef\xbb\xbf"), bom, "BOM 保留")
+                text = raw.decode("utf-8-sig")
+                self.assertIn("# 头注释", text)
+                self.assertIn("方案 = 全拼", text)
+                self.assertNotIn("语音编辑窗 = 0", text, "原值已替换")
+                self.assertIn("语音编辑窗 = 1", text)
+                set_input_key(self.p, "语音编辑窗", "0")
+                text = self.p.input_conf.read_bytes().decode("utf-8-sig")
+                self.assertNotIn("语音编辑窗 = 1", text)
+                self.assertIn("语音编辑窗 = 0", text)
+                self.assertEqual(text.count("语音编辑窗 ="), 1)
+
+    def test_set_key_alias_collapses_to_canonical(self):
+        self.p.input_conf.write_text("voice_editor = on\n", encoding="utf-8")
+        self.assertTrue(read_input_conf(self.p)["voice_editor"])
+        set_input_key(self.p, "语音编辑窗", "0")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertNotIn("voice_editor", text, "别名键收敛为规范键")
+        self.assertFalse(read_input_conf(self.p)["voice_editor"])
+
+    def test_set_key_duplicate_lines_collapse(self):
+        self.p.input_conf.write_text("语音编辑窗 = 0\n语音编辑窗 = 1\n", encoding="utf-8")
+        set_input_key(self.p, "语音编辑窗", "0")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertEqual(text.count("语音编辑窗 ="), 1)
+        self.assertFalse(read_input_conf(self.p)["voice_editor"])
+
+    def test_set_key_append_and_create(self):
+        self.p.input_conf.write_text("# 只有注释\r\n", encoding="utf-8")
+        set_input_key(self.p, "语音编辑窗", "1")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertIn("# 只有注释", text)
+        self.assertIn("语音编辑窗 = 1", text)
+        self.assertTrue(read_input_conf(self.p)["voice_editor"])
+        # 缺失文件新建（带头注释 + 键）
+        os.remove(self.p.input_conf)
+        set_input_key(self.p, "语音静音停毫秒", "0")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertIn("灵犀输入配置", text)
+        self.assertIn("语音静音停毫秒 = 0", text)
+        self.assertEqual(read_input_conf(self.p)["voice_silence_stop_ms"], 0)
+
+    def test_empty_value_editor_means_on(self):
+        # server parse：值空白 = 开确认制（「语音编辑窗 =」空行同 1）
+        self.p.input_conf.write_text("语音编辑窗 =\n", encoding="utf-8")
+        self.assertTrue(read_input_conf(self.p)["voice_editor"])
+
+
+class TestAddonConf(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-addon-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_defaults_when_missing(self):
+        ac = read_addon_conf(self.p)
+        self.assertEqual(ac, {"VoiceCtrlDouble": True, "VoiceHotkey": "", "VoiceEditF9": True})
+
+    def test_parse_and_write_preserves_other_lines(self):
+        self.p.addon_conf.parent.mkdir(parents=True, exist_ok=True)
+        self.p.addon_conf.write_text(
+            "# lingxi 配置\nVoiceCtrlDouble=True\nVoiceEditF9=True\nVoiceHotkey=Alt+Space\n",
+            encoding="utf-8")
+        ac = read_addon_conf(self.p)
+        self.assertTrue(ac["VoiceCtrlDouble"])
+        self.assertEqual(ac["VoiceHotkey"], "Alt+Space")
+        write_addon_keys(self.p, {"VoiceHotkey": "", "VoiceCtrlDouble": "False"})
+        text = self.p.addon_conf.read_text(encoding="utf-8")
+        self.assertIn("# lingxi 配置", text, "其余行保留")
+        self.assertIn("VoiceCtrlDouble=False", text)
+        self.assertIn("VoiceHotkey=", text)
+        self.assertNotIn("Alt+Space", text)
+        ac = read_addon_conf(self.p)
+        self.assertFalse(ac["VoiceCtrlDouble"])
+        self.assertEqual(ac["VoiceHotkey"], "")
+
+    def test_write_appends_missing_keys(self):
+        self.p.addon_conf.parent.mkdir(parents=True, exist_ok=True)
+        self.p.addon_conf.write_text("# 仅有注释\n", encoding="utf-8")
+        write_addon_keys(self.p, {"VoiceHotkey": "Ctrl+Alt+V"})
+        text = self.p.addon_conf.read_text(encoding="utf-8")
+        self.assertIn("# 仅有注释", text)
+        self.assertIn("VoiceHotkey=Ctrl+Alt+V", text)
+        ac = read_addon_conf(self.p)
+        self.assertEqual(ac["VoiceHotkey"], "Ctrl+Alt+V")
+        self.assertTrue(ac["VoiceCtrlDouble"], "缺键回落缺省开")
+
+
+class TestVoiceJson(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-voice-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_model_roundtrip_and_flag_isolation(self):
+        self.assertEqual(read_voice_json(self.p), {}, "缺文件=空")
+        set_voice_model(self.p, "/tmp/probe-whisper.bin")
+        self.assertEqual(read_voice_json(self.p)["model"], "/tmp/probe-whisper.bin")
+        set_voice_local_asr(self.p, True)
+        v = read_voice_json(self.p)
+        self.assertEqual(v["model"], "/tmp/probe-whisper.bin", "开关不影响 model")
+        self.assertTrue(v["local_asr"])
+        set_voice_model(self.p, "/tmp/another.bin")
+        v = read_voice_json(self.p)
+        self.assertEqual(v["model"], "/tmp/another.bin")
+        self.assertTrue(v["local_asr"], "切模型保留开关现值")
+        set_voice_local_asr(self.p, False)
+        self.assertFalse(read_voice_json(self.p)["local_asr"])
+
+    def test_unknown_keys_preserved(self):
+        self.p.voice_json.parent.mkdir(parents=True, exist_ok=True)
+        self.p.voice_json.write_text('{"model": "/a.bin", "custom": 7}\n', encoding="utf-8")
+        set_voice_local_asr(self.p, True)
+        v = read_voice_json(self.p)
+        self.assertEqual(v["custom"], 7, "未知键保留")
+        self.assertEqual(v["model"], "/a.bin")
+
+    def test_bad_json_falls_back_to_defaults(self):
+        self.p.voice_json.parent.mkdir(parents=True, exist_ok=True)
+        self.p.voice_json.write_text("{坏json", encoding="utf-8")
+        self.assertEqual(read_voice_json(self.p), {})
+        set_voice_model(self.p, "/b.bin")  # 坏文件被整体重写救回
+        self.assertEqual(read_voice_json(self.p)["model"], "/b.bin")
+
+    def test_model_items_and_item_path(self):
+        models = self.p.whisper_models_dir
+        models.mkdir(parents=True)
+        (models / "ggml-b.bin").write_bytes(b"x")
+        (models / "ggml-a.bin").write_bytes(b"x")
+        items = lxconf.whisper_model_items(self.p, "")
+        self.assertEqual(items, ["ggml-a.bin", "ggml-b.bin"], "按名排序")
+        items = lxconf.whisper_model_items(self.p, "/elsewhere/big.bin")
+        self.assertEqual(items[-1], "/elsewhere/big.bin", "清单外当前模型追加")
+        self.assertEqual(lxconf.whisper_item_path(self.p, "ggml-a.bin"),
+                         str(models / "ggml-a.bin"))
+        self.assertEqual(lxconf.whisper_item_path(self.p, "/elsewhere/big.bin"),
+                         "/elsewhere/big.bin")
+        # resolve：env（文件须在盘，win 同款）> voice.json > 默认
+        set_voice_model(self.p, str(models / "ggml-a.bin"))
+        self.assertEqual(lxconf.resolve_whisper_model(self.p, env={}), str(models / "ggml-a.bin"))
+        self.assertEqual(lxconf.resolve_whisper_model(self.p, env={"LINGXI_VOICE_ASR_MODEL": str(models / "ggml-b.bin")}),
+                         str(models / "ggml-b.bin"), "env 文件在场优先")
+        self.assertEqual(lxconf.resolve_whisper_model(self.p, env={"LINGXI_VOICE_ASR_MODEL": "/not/exist.bin"}),
+                         str(models / "ggml-a.bin"), "env 文件缺失不优先（win 同款 Test-Path 门）")
+
+
+class TestLocalLlm(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-local-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_read_write_first_section_preserves_header(self):
+        self.assertEqual(read_local_llm(self.p)["url"], "http://127.0.0.1:8080", "缺文件缺省端点")
+        self.p.local_llm.write_text(
+            "# 本地重排端点（头注释保留）\n\n[本地重排]\n名称 = 8080现役大模型\n"
+            "地址 = http://127.0.0.1:8080\n模型 =\nkey =\n超时 = 1000\n\n"
+            "[备用]\n名称 = 备用节\n地址 = http://127.0.0.1:8099\n",
+            encoding="utf-8")
+        write_local_llm(self.p, "http://127.0.0.1:8080", "qwen-local", "1200")
+        text = self.p.local_llm.read_text(encoding="utf-8")
+        self.assertIn("# 本地重排端点（头注释保留）", text, "原头注释保留")
+        self.assertIn("模型 = qwen-local", text)
+        self.assertIn("超时 = 1200", text)
+        self.assertIn("[备用节]", text, "其余节保留（节头=名称，win 生成口径）")
+        self.assertIn("http://127.0.0.1:8099", text)
+        rows = read_conf_file(self.p.local_llm)
+        self.assertEqual(rows[0]["model"], "qwen-local")
+        self.assertEqual(rows[1]["url"], "http://127.0.0.1:8099")
+        write_local_llm(self.p, "http://127.0.0.1:8080", "", "1000")
+        self.assertEqual(read_local_llm(self.p)["model"], "", "模型可清空=不带 model 字段")
+        self.assertEqual(lxconf.llama_base_url(self.p), "http://127.0.0.1:8080")
+
+
+class TestFuzzy(unittest.TestCase):
+    def test_roundtrip(self):
+        all_on, groups = fuzzy_parse("all")
+        self.assertTrue(all_on)
+        self.assertEqual(len(groups), 11)
+        on, g = fuzzy_parse("zh-z,ch-c")
+        self.assertFalse(on)
+        self.assertEqual(g, {"zh-z", "ch-c"})
+        on, g = fuzzy_parse("")
+        self.assertFalse(on)
+        self.assertEqual(g, set())
+        on, g = fuzzy_parse("zh-z,全部")
+        self.assertTrue(on)
+        spec = fuzzy_spec({"zh-z", "ch-c"}, False)
+        self.assertEqual(fuzzy_parse(spec), (False, {"zh-z", "ch-c"}))
+        self.assertEqual(fuzzy_spec(set(lxconf.FUZZY_GROUPS), False), "all")
+        self.assertEqual(fuzzy_spec(set(), True), "all")
+
+
+class TestExtras(unittest.TestCase):
+    def test_move_sel_clamps(self):
+        s = ["a", "b", "c"]
+        move_sel(s, 0, 0)
+        self.assertEqual(s, ["a", "b", "c"])
+        move_sel(s, 0, 99)
+        self.assertEqual(s, ["b", "c", "a"])
+        move_sel(s, 2, 0)
+        self.assertEqual(s, ["a", "b", "c"])
+        move_sel(s, -1, 1)
+        self.assertEqual(s, ["a", "b", "c"])
+
+    def test_extra_error(self):
+        self.assertIsNone(extra_error([conf_row(name="A")]))
+        self.assertIsNone(extra_error([conf_row(name="A", extra='{"k":1}')]))
+        self.assertIn("不是合法 JSON", extra_error([conf_row(name="A", extra="xx")]) or "")
+        self.assertIn("JSON 对象", extra_error([conf_row(name="A", extra="12")]) or "")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

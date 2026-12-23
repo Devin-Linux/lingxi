@@ -3,7 +3,8 @@
 > 目标：**按左 Ctrl 双击说话 → 识别 → 整理 → 直接上屏**（2026-12-24 主人拍板
 > 两端缺省反转为直投：编辑窗确认制转可选——调试期可查看/调整识别内容，功能
 > 成熟后日常直投；conf 显式「语音编辑窗 = 1」开回弹可编辑窗，Enter=上屏到
-> 当时前台、Esc=取消。win 配置编辑器「语音」页③ 上屏方式开关写同一把钥匙）。
+> 当时前台、Esc=取消。两端图形开关写同一把钥匙：win 配置编辑器「语音」页③；
+> Linux=「灵犀输入法设置」语音页③，2026-12-24 起）。
 > 本地运行为主（whisper + 4B），云端链可配：整理走 `cloud-llm.conf`、>60s 转写
 > 直走云端（均见 §3），云端失败静默回退本地，不弹错。
 > 安装是用户级的（`~/.local/share/lingxi/voice`），不需要 sudo，也不新增系统包；
@@ -186,7 +187,9 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
   显式设置视为手动开启）——关=两处自启都不拉起、`_server_env` 也不注入
   ASR URL（转写直走云端识别链，零本地试探等待）；开=原行为恢复。
   开关唯一 UI 入口=配置编辑器页3「本地识别」开关（开=写 true+拉起就绪，
-  关=写 false+停服）。
+  关=写 false+停服）。**Linux 同语义开关在「灵犀输入法设置」模型配置页**
+  （2026-12-24 起：写 input.conf「语音本地识别」+ 经官方脚本
+  `lingxi-whisper-server` 启停；:9081 归设置界面，桌面「灵犀语音LLM」开关并存）。
   **模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
   > `voice.json` 的 model > 默认 large-v3-turbo；win 侧 2026-12-21 起由
   ime_lingxi 现读 voice.json——配置编辑器切模型（语音页① 或页3「语音识别」
@@ -224,7 +227,7 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 | `LINGXI_VOICE_KEEP_WAV` | 未设 | `=1` 才把 WAV 落 %TEMP%（排障；2026-12-21 起 WAV 全程内存直传，缺省不落盘） |
 | `LINGXI_VOICE_DIR` | 未设 | 覆盖语音数据根目录（默认 `~/.local/share/lingxi/voice`——whisper 安装与 ggml 模型都在其下，install-voice.sh 同步认它）；换机/多套模型并存测试用 |
 | `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh`；win 侧由 ime_lingxi 按 `voice.json` 的 `local_asr` 开关注入（2026-12-22 拍板默认关=不注入、云端直走；env 显式设置视为手动开启、尊重不覆盖） |
-| `LINGXI_VOICE_ASR_CLOUD` | `~/.config/lingxi/cloud-asr.conf` | 云端**语音识别兜底链**（同款节格式；Linux 桌面快捷方式可编辑，win=右键菜单编辑器「语音」页① 勾选排序自动生成，清单落 `cloud-models.conf`——勿手改生成物，会被编辑器按清单重写）：本地 whisper server 失败（或未配置本地服务）后按序上云（MiMo `mimo-v2.5-asr` 等 OpenAI `input_audio` 形态，实测可用）；未配置本地服务但有此链时语音仍可用（启用门放宽，直接走云）。**录音超 60s 最终转写直接走本链**（跳过本地，60s 超时下限）。只进最终转写，不进流式增量（防云端调用费） |
+| `LINGXI_VOICE_ASR_CLOUD` | `~/.config/lingxi/cloud-asr.conf` | 云端**语音识别兜底链**（同款节格式；两端均为「灵犀输入法设置/配置」按清单 `cloud-models.conf` 勾选排序生成的服务链，勿手改生成物，会被设置按清单重写）：本地 whisper server 失败（或未配置本地服务）后按序上云（MiMo `mimo-v2.5-asr` 等 OpenAI `input_audio` 形态，实测可用）；未配置本地服务但有此链时语音仍可用（启用门放宽，直接走云）。**录音超 60s 最终转写直接走本链**（跳过本地，60s 超时下限）。只进最终转写，不进流式增量（防云端调用费） |
 | `LINGXI_VOICE_DICT_PUNCT` | 开 | `=0` 关闭口述标点映射（"逗号/句号/问号/换行"等 → 符号，规则层不过 LLM） |
 | `LINGXI_VOICE_PY_GUIDE` | 关 | `=1` 整理 prompt 附转写逐字读音——S2 拼音引导 **4B 实测否决**（同音 0/4 且整理变保守，读音与错字自洽零信息量），存档复现用；正解 = whisper n-best 另排期（history/AI-S2-PYGUIDE.md（git 历史）） |
 | `LINGXI_VOICE_POST_FIX` | 关 | `=1` 开启上屏前**先检后纠**门（N3）：词面覆盖率检（可疑段落）→ LLM 同音纠错 → 接受条件全过才用（长度比/改动数/覆盖率严格提升），任一不过**保留原文**；干净语料误纠=0 已 bench 验收（history/AI-N3-POSTFIX.md（git 历史）） |
