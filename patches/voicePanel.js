@@ -10,8 +10,9 @@
 //               已讲，/上限与本地/云端标签已撤）
 //   processing  纯文字卡：「识别中…」小字 + 转写大字折行 ≤3 行（打字机
 //               逐字浮现；12-05 恒高单行拍板本轮撤除——与 win 卡片对齐）；
-//               尚无转写字的独占态=胶囊收成单行、「识别中…」上下左右居中
-//               （2026-12-24 主人实机，win 12-21 同款）
+//               尚无转写字的独占态=胶囊保持录音态几何不变（说完话瞬间
+//               零跳变、文字直接换「识别中…」居中；2026-12-24 主人实机
+//               两轮拍板：先居中，再「大小不要变」撤 12-24 早前收单行案）
 //   final       即收（win「上屏完成即收窗、无 ✓ 残留」同款：上屏文本
 //               本身即确认；done 态已撤）
 //   error       ✗ + 失败原因红字卡，2s 后收起（win 同款）
@@ -78,6 +79,7 @@ export class LingxiVoicePanel {
         this._t0 = 0;          // 录音开始时刻（monotonic us）
         this._hideId = 0;
         this._geo = {w: 300, h: H_CAPSULE};  // 当前几何目标（变了才 ease）
+        this._holdW = 0;  // 识别中独占态保持的录音态宽（enterProcessing 记账）
         this._hist = new Array(BAR_COUNT).fill(0);  // hist[0]=最新采样
         this._peak = LEVEL_FLOOR;
         this._shown = '';
@@ -257,6 +259,7 @@ export class LingxiVoicePanel {
     _enterRecording(partial) {
         this._cancelHide();
         this._resetText();
+        this._holdW = 0;  // 新会话清旧账，独占态宽只认本轮录音态
         this._state = 'recording';
         this._applySkin(false);
         this._hint.text = this._editMode ? 'F9 结束' : 'Esc 取消';
@@ -288,6 +291,9 @@ export class LingxiVoicePanel {
             return;
         this._cancelHide();
         this._stopLoops();
+        // 改 state 前记账：独占态沿用录音态宽（_geo 即当前几何，录音期恒
+        // _recW() 不随波形/计时变），说完话瞬间胶囊零跳变（12-24 主人拍板）。
+        this._holdW = this._state === 'recording' ? this._geo.w : 0;
         this._state = 'processing';
         this._applySkin(false);
         this._relayout();
@@ -407,6 +413,12 @@ export class LingxiVoicePanel {
             ? `${this._shown}▌` : this._shown;
         this._text.visible =
             this._state === 'error' || this._shown.length > 0;  // 独占态见 _applySkin
+        // 独占态（宽胶囊里单字「识别中…」）水平居中；转写卡的小字回归左上
+        // （win 卡片同款）。宽保持录音态后居中不再由「宽=文字宽」天然成立。
+        this._cardLabel.set_x_align(
+            this._state === 'processing' && this._shown.length === 0
+                ? Clutter.ActorAlign.CENTER
+                : Clutter.ActorAlign.START);
     }
 
     // ---- 几何与显隐 ----
@@ -461,9 +473,13 @@ export class LingxiVoicePanel {
                 w = Math.max(this._textW(this._target) + 28 + 12, 120);
                 h = 42;
             } else if (this._shown.length === 0) {
-                // 「识别中」独占态：胶囊收成单行（标签估宽+卡内边距 28），
-                // 底边中点定位+label 垂直居中=上下左右居中（win 独占态同款）。
-                w = this._textW('识别中…') + 28;
+                // 「识别中」独占态：宽保持录音态（holdW）——说完话瞬间胶囊
+                // 大小不变、只换字「识别中…」（12-24 主人拍板，撤早前收单行
+                // 案）；底边中点定位 + label 垂直/水平居中。holdW 缺席（非
+                // 录音态直接进 processing）回退旧单行估宽+卡内边距 28。
+                w = this._holdW > 0
+                    ? this._holdW
+                    : this._textW('识别中…') + 28;
                 h = H_CAPSULE;
             } else {
                 const chars = Array.from(this._target).length;

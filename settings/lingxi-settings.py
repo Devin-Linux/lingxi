@@ -405,11 +405,15 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---- 页3 语音 ----
     def _page_voice(self) -> Gtk.Widget:
+        # 「语音识别」=区块标题（空组只渲染组头），其下分「云端模型」「本地
+        # 模型」两个来源组（2026-12-24 主人拍板：原「本地识别」组改名「本地
+        # 模型」并降到语音识别层级之下，云端链从「语音识别」组拆出独立成组）。
         g1 = Adw.PreferencesGroup(title="语音识别")
+        g_asr_cloud = Adw.PreferencesGroup(title="云端模型")
         self.chain_asr = ChainList(self, "asr")
-        g1.add(self.chain_asr)
+        g_asr_cloud.add(self.chain_asr)
 
-        g2 = Adw.PreferencesGroup(title="本地识别")
+        g2 = Adw.PreferencesGroup(title="本地模型")
         self.local_asr_switch = Adw.SwitchRow(
             title="启用本地识别",
             subtitle="关 = 转写直走云端识别链（不用停本地服务）")
@@ -423,7 +427,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.chain_llm = ChainList(self, "llm")
         g3.add(self.chain_llm)
 
-        g4 = Adw.PreferencesGroup(title="③ 上屏方式")
+        g4 = Adw.PreferencesGroup(title="上屏方式")
         rb1 = Gtk.CheckButton()
         rb2 = Gtk.CheckButton()
         rb2.set_group(rb1)
@@ -464,7 +468,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             subtitle="上屏保留整理输出的分行（逐段提交）；关 = 压平单行。缺省开")
         self.multiline.connect("notify::active", self._on_input_switch, "语音多行提交")
         g5.add(self.multiline)
-        return self._page(g1, g2, g3, g4, g5)
+        return self._page(g1, g_asr_cloud, g2, g3, g4, g5)
 
     # ---- 页4 模型配置 ----
     def _page_models(self) -> Gtk.Widget:
@@ -473,6 +477,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         add_btn.add_css_class("flat")
         add_btn.connect("clicked", self._on_add_platform)
         self.cloud_group.set_header_suffix(add_btn)
+        self._platform_rows = []
         return self._page(self.cloud_group)
 
     # ---------- 数据 → UI ----------
@@ -525,10 +530,15 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._hk_row.set_subtitle(spec if spec else "缺省空 = 不启用；与双击左 Ctrl 可并存")
 
     def rebuild_platforms(self):
-        for child in list(self.cloud_group):
-            self.cloud_group.remove(child)
-        for row in self.store.registry:
-            self.cloud_group.add(PlatformRow(self, row))
+        # 行引用自持清理（2026-12-24 主人实机「新增平台把现有平台全部复制一
+        # 遍」根因：Adw 组的 Python 迭代只达内部 GtkBox 而非行，remove(内部
+        # 容器)=no-op，旧行从未移除、每次 rebuild 全量追加——新增平台/调序/
+        # 删除三处共用本方法均染）。
+        for row in self._platform_rows:
+            self.cloud_group.remove(row)
+        self._platform_rows = [PlatformRow(self, r) for r in self.store.registry]
+        for row in self._platform_rows:
+            self.cloud_group.add(row)
 
     # ---------- 保存 ----------
     def save(self, why: str) -> bool:
