@@ -423,6 +423,15 @@ def move_sel(sels: list[str], idx: int, new_idx: int) -> None:
     sels.insert(new_idx, sels.pop(idx))
 
 
+def chain_candidates(registry: list[dict], sel: list[dict], role: str) -> list[dict]:
+    """链候选池（GUI「增加模型」弹窗/勾入下拉同源一值）：清单里提供该角色
+    模型、且未入链的平台，保持清单序。排除按 dict 身份（is）——同名平台
+    不误伤（勾选存引用，改名不掉链的同一口径）。"""
+    field = "llm_model" if role == "llm" else "asr_model"
+    return [p for p in registry
+            if p[field].strip() and not any(s is p for s in sel)]
+
+
 def chain_rows(store: Store, role: str) -> list[dict]:
     """按勾选序生成一条服务链的行（整理链带 extra；识别链不带）。勾选存
     平台 dict 引用，直接取角色列——名称是显示标签，改了名链照常生成。"""

@@ -19,7 +19,14 @@
   模型（自动识别）/PID（自动识别）/超时（地址=input.conf「语音本地端点」、
   超时=「语音本地超时毫秒」，conf 优先于 env，server 转写臂每轮现读=保存即
   生效；现役模型读进程 -m〔whisper-server 无 /v1/models〕，配置模型手填位=
-  voice.json 界面无入口）；「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
+  voice.json 界面无入口）。两处上组头（12-24 主人令「同行最右侧」）：识别链
+  「＋ 增加模型」钮在「语音识别 · 云端模型」标题行右（点弹 ChainAddDialog
+  勾选窗，候选=清单里带识别模型未入链的平台，链存引用改名不掉链）；「启用
+  本地识别」裸开关在「语音识别 · 本地模型」标题行右（副题语义归状态行动态
+  文案）；状态行=ExpanderRow（同日主人令「未运行时默认折叠」：地址/模型/
+  PID/超时收子行，运行中默认展开/未运行·未安装默认折叠，状态翻转才置默认
+  不压手动开合）。整理链（语音输入整理）仍组内下拉+勾入条（主人令未及，不动）；
+  「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
 - 颜色交给系统主题（Yaru 深/浅随系统），不写自定义深色卡片——「按此系统 UI 设置」。
 
 用法:
@@ -59,8 +66,10 @@ def _icon_btn(icon: str, tip: str, cb) -> Gtk.Button:
 
 
 class ChainList(Gtk.Box):
-    """云端链勾选列表（设置「语音」页①② 共用）：有序列表 + 候选池下拉 +
-    状态行。列表序 = 服务链顺序（server 按序兜底）。"""
+    """云端链勾选列表（设置「语音」页①② 共用）：有序列表 + 状态行。列表序
+    = 服务链顺序（server 按序兜底）。加平台入口分两种：整理链 = 组内候选池
+    下拉 +「＋ 勾入」条；识别链 = 组头「＋ 增加模型」钮弹勾选窗（2026-12-24
+    主人令：增加模型按钮放「语音识别 · 云端模型」标题行最右侧）。"""
 
     def __init__(self, win: "SettingsWindow", role: str):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -72,20 +81,25 @@ class ChainList(Gtk.Box):
         self.listbox.add_css_class("boxed-list")
         self.append(self.listbox)
 
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.pool_model = Gtk.StringList()
-        self.pool = Gtk.DropDown(model=self.pool_model)
-        self.pool.set_hexpand(True)
-        bar.append(self.pool)
-        add_btn = Gtk.Button(label="＋ 勾入")
-        add_btn.add_css_class("suggested-action")
-        add_btn.connect("clicked", self._on_add)
-        bar.append(add_btn)
-        self.append(bar)
+        if role == "llm":
+            bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            self.pool_model = Gtk.StringList()
+            self.pool = Gtk.DropDown(model=self.pool_model)
+            self.pool.set_hexpand(True)
+            bar.append(self.pool)
+            add_btn = Gtk.Button(label="＋ 勾入")
+            add_btn.add_css_class("suggested-action")
+            add_btn.connect("clicked", self._on_add)
+            bar.append(add_btn)
+            self.append(bar)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("dim-label")
         self.append(self.status)
+
+    def candidates(self) -> list[dict]:
+        """候选池 = 清单里提供本角色模型、未入链的平台（与勾入下拉同源）。"""
+        return lxconf.chain_candidates(self.win.store.registry, self.sel, self.role)
 
     @property
     def sel(self) -> list[dict]:
@@ -113,10 +127,9 @@ class ChainList(Gtk.Box):
             row.add_suffix(_icon_btn("user-trash-symbolic", "移出（清单保留）",
                                      lambda _b, pr=p: self._remove(pr)))
             self.listbox.append(row)
-        field = "llm_model" if self.role == "llm" else "asr_model"
-        self.pool_model.splice(0, self.pool_model.get_n_items(), [])
-        for p in self.win.store.registry:
-            if p[field].strip() and not any(s is p for s in self.sel):
+        if self.role == "llm":
+            self.pool_model.splice(0, self.pool_model.get_n_items(), [])
+            for p in self.candidates():
                 self.pool_model.append((p["name"] or "").strip())
         self._syncing = False
         self._update_status()
@@ -351,6 +364,79 @@ class PresetAddDialog(Adw.Dialog):
         self.close()
 
 
+class ChainAddDialog(Adw.Dialog):
+    """「＋ 增加模型」勾选弹窗（语音页云端组头钮）：列「模型配置」清单里带
+    识别模型、未入链的平台复选勾入（存引用，改名不掉链）；暂无候选 = 提示
+    先去「模型配置」页新增平台并填「识别模型」。链序 = 勾选序追加到链尾，
+    入链后用行上↑↓微调（2026-12-24 主人拍板「勾选平台弹窗」）。"""
+
+    def __init__(self, win: "SettingsWindow", chain: ChainList):
+        super().__init__(title="增加模型")
+        self.win = win
+        self.chain = chain
+        zh = "整理" if chain.role == "llm" else "识别"
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                      margin_top=24, margin_bottom=24, margin_start=24, margin_end=24)
+        cands = chain.candidates()
+        tip = Gtk.Label(xalign=0, wrap=True)
+        tip.add_css_class("dim-label")
+        self.checks: list[tuple[Gtk.CheckButton, dict]] = []
+        if cands:
+            tip.set_text(f"勾选要加入{zh}链的平台（可多选，按勾选序追加到链尾）：")
+            box.append(tip)
+            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            lb.add_css_class("boxed-list")
+            for p in cands:
+                name = (p["name"] or "").strip() or "(未命名)"
+                if chain.role == "llm":
+                    sub = (f"整理 {p['llm_model'] or '?'}"
+                           + (f" · 超时 {p['llm_timeout']}ms" if p["llm_timeout"] else ""))
+                else:
+                    sub = (f"识别 {p['asr_model'] or '?'}"
+                           + (f" · 超时 {p['asr_timeout']}ms" if p["asr_timeout"] else ""))
+                row = Adw.ActionRow(title=name, subtitle=sub)
+                cb = Gtk.CheckButton()
+                cb.connect("toggled", self._on_toggled)
+                row.add_suffix(cb)
+                row.connect("activated",
+                            lambda _r, c=cb: c.set_active(not c.get_active()))
+                lb.append(row)
+                self.checks.append((cb, p))
+            box.append(lb)
+        else:
+            tip.set_text(f"「模型配置」页暂无其他可勾入{zh}链的平台——先去该页"
+                         f"新增平台并填{zh}模型，再来勾入。")
+            box.append(tip)
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                       halign=Gtk.Align.END, valign=Gtk.Align.END)
+        cancel = Gtk.Button(label="取消")
+        cancel.add_css_class("flat")
+        cancel.connect("clicked", lambda _b: self.close())
+        self.add_btn = Gtk.Button(label="增加")
+        self.add_btn.add_css_class("suggested-action")
+        self.add_btn.set_sensitive(False)  # 勾选联动（_on_toggled），未勾不可点
+        self.add_btn.connect("clicked", self._on_add)
+        btns.append(cancel)
+        btns.append(self.add_btn)
+        box.append(btns)
+        self.set_child(box)
+        self.set_content_width(480)
+        self.set_content_height(200 + 60 * len(cands))
+
+    def _on_toggled(self, _cb):
+        self.add_btn.set_sensitive(any(c.get_active() for c, _ in self.checks))
+
+    def _on_add(self, _b):
+        joined = [p for c, p in self.checks if c.get_active()]
+        self.close()
+        if not joined:
+            return
+        self.chain.sel.extend(joined)  # 勾入=存引用，改名/调序自动跟随
+        names = "、".join((p["name"] or "").strip() or "(未命名)" for p in joined)
+        zh = "整理" if self.chain.role == "llm" else "识别"
+        self.chain._save_and_refresh(f"「{names}」已勾入{zh}链")
+
+
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app, store=None):
         super().__init__(application=app, title="灵犀输入法设置")
@@ -517,44 +603,62 @@ class SettingsWindow(Adw.ApplicationWindow):
         g_cloud = Adw.PreferencesGroup(title="语音识别 · 云端模型")
         self.chain_asr = ChainList(self, "asr")
         g_cloud.add(self.chain_asr)
+        # 「＋ 增加模型」上组头（2026-12-24 主人令：放「语音识别 · 云端模型」
+        # 同行最右侧，模型配置页「＋ 新增平台」同款组头钮）——点击弹勾选窗
+        # （ChainAddDialog），候选 = 清单里带识别模型、未入链的平台。
+        asr_add = Gtk.Button(label="＋ 增加模型")
+        asr_add.add_css_class("flat")
+        asr_add.set_valign(Gtk.Align.CENTER)
+        asr_add.set_tooltip_text("从「模型配置」清单勾选识别平台加入云端识别链")
+        asr_add.connect("clicked",
+                        lambda _b: ChainAddDialog(self, self.chain_asr).present(self))
+        g_cloud.set_header_suffix(asr_add)
 
         # 本地模型组（12-24 主人令「参考逐键重排设置，显示状态和本地端点，
-        # 本地端点按逐键重排逻辑设置」+ 单框拍板）：开关 + 状态行 + 地址/模型
-        # （自动识别）/PID（自动识别）/超时，与逐键重排页「本地端点」组同构。
+        # 本地端点按逐键重排逻辑设置」+ 单框拍板）：状态行（ExpanderRow，未
+        # 运行默认折叠）+ 地址/模型（自动识别）/PID（自动识别）/超时四子行，
+        # 与逐键重排页「本地端点」组同构。
         # 启停归 start-whisper-server.sh（桌面「灵犀语音LLM」），设置界面不夺
         # 权；现役模型读进程 -m（whisper-server 无 /v1/models），配置模型手填
         # 位 = voice.json（界面无入口，对位逐键重排「手填模型改 conf 文件」红线）。
         g_local = Adw.PreferencesGroup(title="语音识别 · 本地模型")
-        self.local_asr_switch = Adw.SwitchRow(
-            title="启用本地识别",
-            subtitle="关 = 转写直走云端识别链（不用停本地服务）")
+        # 启用开关上组头（2026-12-24 主人令：放「语音识别 · 本地模型」同行
+        # 最右侧）：裸 Gtk.Switch 替代 SwitchRow，同名属性接线与 sync_all 零
+        # 改动；原副题「关 = 转写直走云端识别链」由状态行副行动态文案覆盖。
+        self.local_asr_switch = Gtk.Switch()
+        self.local_asr_switch.set_valign(Gtk.Align.CENTER)
+        self.local_asr_switch.set_tooltip_text(
+            "启用本地识别（关 = 转写直走云端识别链，不用停本地服务）")
         self.local_asr_switch.connect("notify::active", self._on_input_switch, "语音本地识别")
-        g_local.add(self.local_asr_switch)
-        self.asr_status = Adw.ActionRow(title="本地模型 :9081", subtitle="探测中…")
+        g_local.set_header_suffix(self.local_asr_switch)
+        # 状态行 = ExpanderRow（12-24 主人令「本地模型未运行时默认折叠」）：
+        # 标题行=本地模型 :PORT + 副行状态文案，折叠只露这一行+组头开关；地址/
+        # 模型/PID/超时四行收进子行（超时说明改挂 SpinRow 副题，组底注撤）。
+        # 默认开合=运行中展开、未运行/未安装折叠，状态翻转才置默认（5s 探测
+        # 不压用户手动开合，见 _status_apply）。与 A34 已撤的「云端/本地
+        # ExpanderRow 子层级」不同层级——云端/本地仍是两独立组框。
+        self.asr_status = Adw.ExpanderRow(title="本地模型 :9081", subtitle="探测中…")
         g_local.add(self.asr_status)
         self.asr_endpoint = Adw.EntryRow(title="地址（含端口）")
         self.asr_endpoint.connect("changed", self._on_local_asr)
-        g_local.add(self.asr_endpoint)
+        self.asr_status.add_row(self.asr_endpoint)
         self.asr_model = Adw.ActionRow(title="模型（自动识别）")
         self.asr_model_val = Gtk.Label(label="探测中…", xalign=0,
                                        ellipsize=Pango.EllipsizeMode.END)
         self.asr_model_val.add_css_class("dim-label")
         self.asr_model.add_suffix(self.asr_model_val)
-        g_local.add(self.asr_model)
+        self.asr_status.add_row(self.asr_model)
         self.asr_pid = Adw.ActionRow(title="PID（自动识别）")
         self.asr_pid_val = Gtk.Label(label="探测中…", xalign=0,
                                      ellipsize=Pango.EllipsizeMode.END)
         self.asr_pid_val.add_css_class("dim-label")
         self.asr_pid.add_suffix(self.asr_pid_val)
-        g_local.add(self.asr_pid)
+        self.asr_status.add_row(self.asr_pid)
         self.asr_timeout = Adw.SpinRow.new_with_range(0, 120000, 500)
         self.asr_timeout.set_title("超时（毫秒）")
+        self.asr_timeout.set_subtitle("0 = 服务端默认（25000 毫秒）")
         self.asr_timeout.connect("changed", self._on_local_asr)
-        g_local.add(self.asr_timeout)
-        asr_note = Gtk.Label(xalign=0, wrap=True)
-        asr_note.add_css_class("dim-label")
-        asr_note.set_text("超时 0 = 服务端默认（25000 毫秒）。")
-        g_local.add(asr_note)  # 非行部件落组底（Adw 组的行箱之下，重排页同款）
+        self.asr_status.add_row(self.asr_timeout)
 
         g3 = Adw.PreferencesGroup(title="语音输入整理")
         self.chain_llm = ChainList(self, "llm")
@@ -964,6 +1068,13 @@ class SettingsWindow(Adw.ApplicationWindow):
                            lxconf.pid_status_text(llama, "llama-server"), dim=True)
         # ---- 语音页「语音识别 · 本地模型」组（12-24 对齐逐键重排轮）----
         port = whisper.get("port") or 9081
+        # 折叠默认态（12-24 主人令「未运行时默认折叠」）：仅状态翻转时置默认
+        # ——运行中展开、未运行/未安装折叠；用户手动开合不被 5s 探测压回
+        # （_set_auto_val「值不变不重写」同口径）。
+        run = bool(whisper["running"])
+        if run != getattr(self, "_asr_run_prev", None):
+            self._asr_run_prev = run
+            self.asr_status.set_expanded(run)
         if whisper["running"]:
             self.asr_status.set_title(f"本地模型 :{port} · 运行中")
             if self.local_asr_switch.get_active():
@@ -988,7 +1099,12 @@ class SettingsWindow(Adw.ApplicationWindow):
 
 class SettingsApp(Adw.Application):
     def __init__(self, headless: bool = False):
-        super().__init__(application_id=APP_ID)
+        # NON_UNIQUE：--dump/无头探针不与主人桌面正开着的设置窗抢 GApplication
+        # 单例——单例握手会让无头实例 run() 直接返回、activate 不触发=全静默
+        # （12-24 实踩）；GUI 模式仍走默认单例。
+        super().__init__(application_id=APP_ID,
+                         flags=Gio.ApplicationFlags.NON_UNIQUE if headless
+                         else Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.headless = headless
         self.win: SettingsWindow | None = None
         self.connect("activate", self.on_activate)

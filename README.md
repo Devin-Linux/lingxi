@@ -228,9 +228,9 @@ docs/      文档（入口 = docs/README.md 分层地图）
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"; cd ~/lingxi
-cargo test                                   # 期望全 ok（合计 214）
+cargo test                                   # 期望全 ok（合计 217）
 (cd addon/build && ctest --output-on-failure) # 期望 2/2
-python3 scripts/e2e_ibus_test.py --respawn   # 期望 153 项通过（全量假桩口径）
+python3 scripts/e2e_ibus_test.py             # 期望 133 项通过（2026-12-24 校准；153/171 为多轮摘段前旧数）
 bash scripts/install-voice.sh --check        # 语音运行时/模型/设备自检（已安装时）
 python3 scripts/e2e_c1_config_test.py        # C1 addon 配置化专项 7/7
 ```

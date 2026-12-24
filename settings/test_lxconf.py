@@ -21,7 +21,8 @@ import sys  # noqa: E402
 sys.path.insert(0, str(sys_dir))
 
 import lxconf  # noqa: E402
-from lxconf import (Paths, conf_row, chain_rows, extra_error, find_platform,
+from lxconf import (Paths, conf_row, chain_candidates, chain_rows, extra_error,
+                    find_platform,
                     fuzzy_parse, fuzzy_spec, load_all, move_sel, preset_apply,
                     prune_sel, read_addon_conf, read_conf_file, read_input_conf,
                     read_local_llm, read_voice_json, save_all, save_conf_file,
@@ -929,6 +930,44 @@ class TestPresets(unittest.TestCase):
         asr = read_conf_file(pp.cloud_asr)
         self.assertEqual([r["name"] for r in asr], ["MiMo Coding Plan"])
         self.assertEqual(asr[0]["model"], "mimo-v2.5-asr")
+
+
+class TestChainCandidates(unittest.TestCase):
+    """链候选池（「＋ 增加模型」弹窗/勾入下拉同源）：角色过滤 + 身份排除。"""
+
+    @staticmethod
+    def _reg() -> list[dict]:
+        return [
+            conf_row(sec="MiMo", name="MiMo Coding Plan", url="https://m",
+                     llm_model="mimo-llm", asr_model="mimo-asr"),
+            conf_row(sec="GLM", name="GLM Coding Plan", url="https://g",
+                     llm_model="glm-llm"),
+            conf_row(sec="DS", name="DeepSeek", url="https://d", llm_model="ds-llm"),
+            conf_row(sec="X", name="讯飞ASR", url="https://x", asr_model="xf-asr"),
+            conf_row(sec="E", name="空角色", url="https://e"),
+        ]
+
+    def test_role_filter_and_identity_exclusion(self):
+        reg = self._reg()
+        mimo = reg[0]
+        sel = [mimo]  # MiMo 已入识别链
+        pool = chain_candidates(reg, sel, "asr")
+        # 仅剩带识别模型、未入链者：GLM/DeepSeek（纯整理）与空角色都不进池
+        self.assertEqual([p["name"] for p in pool], ["讯飞ASR"])
+        # 排除按 dict 身份：同名新对象 ≠ 已入链引用，不误伤
+        twin = dict(mimo)
+        reg2 = reg + [twin]  # 同一清单再挂一个同名副本
+        pool2 = chain_candidates(reg2, [mimo], "asr")
+        self.assertEqual([p["name"] for p in pool2], ["讯飞ASR", "MiMo Coding Plan"])
+        # 整理链池：MiMo 未入链时全部三平台都在
+        pool_llm = chain_candidates(reg, [], "llm")
+        self.assertEqual([p["name"] for p in pool_llm],
+                         ["MiMo Coding Plan", "GLM Coding Plan", "DeepSeek"])
+
+    def test_pool_keeps_registry_order(self):
+        reg = self._reg()
+        pool = chain_candidates(reg, [reg[3]], "asr")  # 讯飞ASR 已入链
+        self.assertEqual([p["name"] for p in pool], ["MiMo Coding Plan"])
 
 
 if __name__ == "__main__":

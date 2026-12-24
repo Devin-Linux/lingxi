@@ -103,7 +103,7 @@ bash scripts/install-voice.sh --check
 | AI | `server/src/local_llm.rs` + `protocol.rs`（A9 重排；enhance.rs 已随 2026-11-28 A14 撤除） | Rust 单测（重排落位/熔断/缓存）+ E2E A9 段（:8080 在线口径） |
 | 语音 | `server/src/voice.rs` + `protocol.rs`、`addon/lingxi-addon.cpp`、`ipc_client`/`lxjson`、`scripts/install-voice.sh` | Rust 单测（假录音/ASR/LLM）+ ctest + E2E 语音段 + `install-voice.sh --check`（GPU） |
 | 语音面板/扩展 | `patches/`、`scripts/apply-kimpanel-patch.sh`、已装 `panel.js` | 注销重登后人工看；`node --check`/`gjs` 语法 |
-| 设置界面 | `settings/lxconf.py`（逻辑；conf 读写语义对齐 server/win）+ `settings/lingxi-settings.py`（GTK4 UI） | `python3 settings/test_lxconf.py`（53 项）+ `--dry-run` 对真实配置预演 + 实机目检；改链/清单语义时两端对照（win `edit-llm-config.ps1` 同函数） |
+| 设置界面 | `settings/lxconf.py`（逻辑；conf 读写语义对齐 server/win）+ `settings/lingxi-settings.py`（GTK4 UI） | `python3 settings/test_lxconf.py`（55 项）+ `--dry-run` 对真实配置预演 + 实机目检；改链/清单语义时两端对照（win `edit-llm-config.ps1` 同函数） |
 | 部署/环境 | `scripts/install.sh`、`INSTALL.md` | 新会话重登验证（默认 IM/指示器/Chrome） |
 
 ## 4. 测试矩阵
@@ -114,7 +114,7 @@ bash scripts/install-voice.sh --check
 独立键，ROADMAP #9〕，M1 16 条含 xi'an→西安）、模糊音（R9：s/sh 命中/默认关零漂移/精确恒压模糊/zhongg 双态/学习条目模糊可达）、候选不修剪（2026-12-04：词库层全收排前/弱词在学习首位下存活/单音节全量/溢出含学习提权·字频 0 排除/块取 beam 幸存者不被生僻字挤变形/墙·模糊音·双拼 raw_len/质量关旧序） |
 | 协议/学习/AI/语音单测 | `cargo test` | 请求解析、A9 重排落位、计数/衰减/原子写、语音状态机/清洗/整理回退/编辑改写校验、诊断只读播种（续写/记忆用例已随 2026-11-28 A14 撤除退役） |
 | addon 单测 | `cd addon/build && ctest` | lxjson（含 `\uXXXX`/代理对、health 握手解析）、IPC 全链路/断线 |
-| 端到端 | `python3 scripts/e2e_ibus_test.py --respawn` | 真实 fcitx5+kimpanel+D-Bus；:8080 在线全量口径（离线时段数动态减少；续写/P0a/P2/N1/N4 段已随 A14 摘除——现含语音/A9 重排/长音频分流 + R9 撇号 xi'an→西安 + A12 逐字确认 + A17–A24/#24 V 态键驱与左 Ctrl 双击语音适配；状态文件全隔离，跑前无需备份；当前基线见 README/AGENT-DOC-RULES） |
+| 端到端 | `python3 scripts/e2e_ibus_test.py` | 真实 fcitx5+kimpanel+D-Bus；:8080 在线全量口径（离线时段数动态减少；续写/P0a/P2/N1/N4 段已随 A14 摘除——现含语音/A9 重排/长音频分流 + R9 撇号 xi'an→西安 + A12 逐字确认 + A17–A24/#24 V 态键驱与左 Ctrl 双击语音适配；状态文件全隔离，跑前无需备份；当前基线见 README/AGENT-DOC-RULES） |
 | 配置专项 | `python3 scripts/e2e_c1_config_test.py` | addon SocketPath/ServerCommand 生效/删除恢复（2026-12-24 起先备份主人 conf、收尾恢复——conf 是「主人会改的文件」） |
 | 设置界面单测 | `python3 settings/test_lxconf.py` | 清单/使用分离：迁移重建（节名合并、本地兜底占位）、双链生成、外部守卫、extra 校验、input.conf 读写回路（CRLF/BOM/别名/同键多行）、voice.json/addon conf/local-llm.conf 保其余行、0600 权限 |
 | 候选诊断 | `lingxi-server diagnose <拼音> [N]` | 层（词库/组合，2026-12-04）/beam 路径分数/词·单字边构成/逐边权重（真实词库+学习状态，只读） |
