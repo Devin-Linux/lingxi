@@ -476,6 +476,8 @@ INPUT_KEY_SPECS: dict[str, dict] = {
                  "comment": "# 语音编辑窗（2026-12-24 缺省 0=直接上屏；1=弹编辑窗确认制）"},
     "语音本地识别": {"aliases": ("voice_local_asr",),
                    "comment": "# 语音本地识别（缺省 1）：0=转写跳过本地 whisper 直走云端识别链"},
+    "语音本地端点": {"aliases": ("voice_local_asr_url",),
+                   "comment": "# 语音本地端点（缺省 http://127.0.0.1:9081）：本地识别服务地址；conf 优先于 env"},
     "语音双击毫秒": {"aliases": ("voice_double_tap_ms",),
                    "comment": "# 语音双击毫秒：双击左 Ctrl 开录的窗宽（缺省 500，0=禁开录）"},
 }
@@ -485,7 +487,7 @@ INPUT_DEFAULTS = {
     "assoc_llm_filter": False, "voice_organize_depth": "自动", "voice_deep_min_chars": 40,
     "assoc_dict_min_weight": 50000.0, "assoc_min_popup_len": 2,
     "voice_silence_stop_ms": 2000, "voice_editor": False, "voice_local_asr": True,
-    "voice_double_tap_ms": 500,
+    "voice_double_tap_ms": 500, "voice_local_asr_url": "",
 }
 
 SCHEME_DISPLAY = {
@@ -566,6 +568,8 @@ def read_input_conf(paths: Paths) -> dict:
             cfg["voice_editor"] = _conf_bool(val, when_empty=True, default=False)
         elif key in ("语音本地识别", "voice_local_asr"):
             cfg["voice_local_asr"] = _conf_bool(val, True, default=True)
+        elif key in ("语音本地端点", "voice_local_asr_url"):
+            cfg["voice_local_asr_url"] = val
         elif key in ("语音双击毫秒", "voice_double_tap_ms"):
             try:
                 cfg["voice_double_tap_ms"] = max(0, int(val))

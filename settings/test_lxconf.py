@@ -558,5 +558,63 @@ class TestExtras(unittest.TestCase):
         self.assertIn("JSON 对象", extra_error([conf_row(name="A", extra="12")]) or "")
 
 
+class TestLocalAsrUrlKey(unittest.TestCase):
+    """「语音本地端点」（2026-12-24 端点字段化）：解析/别名/读写回路。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-asrurl-"))
+        self.p = make_paths(self.tmp)
+        self.p.input_conf.write_text(
+            "方案 = 全拼\n语音本地识别 = 1\n语音本地端点 = http://127.0.0.1:9081\n",
+            encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_parse_alias_and_default(self):
+        ic = lxconf.read_input_conf(self.p)
+        self.assertEqual(ic["voice_local_asr_url"], "http://127.0.0.1:9081")
+        self.assertEqual(lxconf.INPUT_DEFAULTS["voice_local_asr_url"], "")
+        self.p.input_conf.write_text("方案 = 全拼\n", encoding="utf-8")
+        self.assertEqual(lxconf.read_input_conf(self.p)["voice_local_asr_url"], "")
+
+    def test_set_input_key_inplace_and_append(self):
+        lxconf.set_input_key(self.p, "语音本地端点", "http://127.0.0.1:19081")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertEqual(text.count("语音本地端点"), 1)
+        self.assertIn("http://127.0.0.1:19081", text)
+        self.assertIn("方案 = 全拼", text)  # 其余行原样
+        self.p.input_conf.write_text("方案 = 全拼\n", encoding="utf-8")
+        lxconf.set_input_key(self.p, "语音本地端点", "http://127.0.0.1:9081")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertIn("语音本地端点", text)
+        self.assertIn("# 语音本地端点", text)  # 追加带注释
+
+
+class TestAddPlatformPersist(unittest.TestCase):
+    """新增平台（2026-12-24 修复：点击即落盘）——空行在清单中持久化。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-addplat-"))
+        self.p = make_paths(self.tmp)
+        self.p.cloud_llm.write_text(
+            "[MiMo]\n名称 = MiMo\n地址 = https://a.example/x\n模型 = m1\nkey = k1\n超时 = 10000\n",
+            encoding="utf-8")
+        self.store = load_all(self.p, migrate_write=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_empty_row_survives_save_and_reload(self):
+        self.store.registry.append(conf_row(sec="新平台", name="新平台"))
+        ok, warns = save_all(self.p, self.store, "新增平台")
+        self.assertTrue(ok, warns)
+        text = self.p.cloud_models.read_text(encoding="utf-8")
+        self.assertIn("[新平台]", text)
+        store2 = load_all(self.p, migrate_write=False)
+        names = [r.get("name", "") for r in store2.registry]
+        self.assertIn("新平台", names)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

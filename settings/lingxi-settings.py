@@ -8,8 +8,11 @@
 - 改动即存、保存即生效：input.conf 键全部经 server 300ms 热重载；addon 热键写
   conf 后 D-Bus ReloadAddonConfig 即时；两条云端链 server 每次调用现读；
   **不挂「退出时保存」钩子**（win AutoSaveTest 关窗钩子污染事故的教训在案）；
-- llama.cpp :8080 只读状态 +「模型控制台」跳转（多模型互斥切换归模型控制台，
-  灵犀设置不夺权）；whisper :9081 开关转发官方脚本 lingxi-whisper-server；
+- 逐键重排页：:8080 只读状态行（启停归「模型控制台」，灵犀设置不夺权不跳转）；
+  本地 whisper 管理退出设置——「语音」页仅留「启用本地识别」开关（input.conf
+  「语音本地识别」）+「本地识别端点」字段（input.conf「语音本地端点」，缺省
+  http://127.0.0.1:9081，conf 优先于 env；模型选择/自启归 start-whisper-server.sh
+  与 voice.json）；「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
 - 颜色交给系统主题（Yaru 深/浅随系统），不写自定义深色卡片——「按此系统 UI 设置」。
 
 用法:
@@ -267,6 +270,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.store = store or lxconf.load_all(self.paths, migrate_write=True)
         self._sync = False
         self._save_src = 0
+        self._key_src = 0
         self._llm_src = 0
 
         self.toast_overlay = Adw.ToastOverlay()
@@ -399,19 +403,12 @@ class SettingsWindow(Adw.ApplicationWindow):
     def _page_rerank(self) -> Gtk.Widget:
         g1 = Adw.PreferencesGroup(
             title="状态",
-            description="逐键级仅支持本地模型，云端模型有延迟不达标（2026-11-22 实测定案）。"
-                        ":8080 启停归「模型控制台」——灵犀设置不夺权。")
+            description="逐键级仅支持本地模型，云端模型有延迟不达标。")
         self.rerank_row = Adw.ActionRow(title="本地模型 :8080", subtitle="探测中…")
-        if self.paths.model_console.exists():
-            btn = Gtk.Button(label="模型控制台")
-            btn.add_css_class("flat")
-            btn.set_valign(Gtk.Align.CENTER)
-            btn.connect("clicked", self._on_open_console)
-            self.rerank_row.add_suffix(btn)
         g1.add(self.rerank_row)
 
         g2 = Adw.PreferencesGroup(
-            title="本地端点（local-llm.conf 首节；server 每次调用现读）",
+            title="本地端点",
             description="模型留空 = 请求体不带 model（本地 llama-server 口径）；超时 0 = 留空（服务端默认 250ms）。")
         self.local_url = Adw.EntryRow(title="地址（含端口）")
         self.local_url.connect("changed", self._on_local_llm)
@@ -434,28 +431,21 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---- 页3 语音 ----
     def _page_voice(self) -> Gtk.Widget:
-        g1 = Adw.PreferencesGroup(
-            title="① 语音识别 · 云端为主，本地 whisper 备用",
-            description="平台需在「模型配置」页填「识别模型」；列表序=兜底顺序，本地识别失败或录音>60s 时按序启用。")
+        g1 = Adw.PreferencesGroup(title="语音识别")
         self.chain_asr = ChainList(self, "asr")
         g1.add(self.chain_asr)
 
-        g2 = Adw.PreferencesGroup(title="本地识别模型（voice.json）")
-        self.asr_combo = Adw.ComboRow(title="whisper 模型")
-        am = Gtk.StringList()
-        self.asr_combo.set_model(am)
-        browse = Gtk.Button(label="浏览…")
-        browse.add_css_class("flat")
-        browse.set_valign(Gtk.Align.CENTER)
-        browse.connect("clicked", self._on_browse_model)
-        self.asr_combo.add_suffix(browse)
-        self.asr_combo.connect("notify::selected", self._on_whisper_model)
-        g2.add(self.asr_combo)
+        g2 = Adw.PreferencesGroup(title="本地识别")
+        self.local_asr_switch = Adw.SwitchRow(
+            title="启用本地识别",
+            subtitle="关 = 转写直走云端识别链（不用停本地服务）")
+        self.local_asr_switch.connect("notify::active", self._on_input_switch, "语音本地识别")
+        g2.add(self.local_asr_switch)
+        self.asr_endpoint = Adw.EntryRow(title="本地识别端点")
+        self.asr_endpoint.connect("changed", self._on_asr_endpoint)
+        g2.add(self.asr_endpoint)
 
-        g3 = Adw.PreferencesGroup(
-            title="② 语音输入整理 · 云端",
-            description="平台需在「模型配置」页填「整理模型」；列表序=兜底顺序，未勾入的平台不参与整理。"
-                        "全部失败自动上屏语音原文（断网无需整理）。")
+        g3 = Adw.PreferencesGroup(title="语音输入整理")
         self.chain_llm = ChainList(self, "llm")
         g3.add(self.chain_llm)
 
@@ -504,42 +494,12 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---- 页4 模型配置 ----
     def _page_models(self) -> Gtk.Widget:
-        g1 = Adw.PreferencesGroup(title="本地模型",
-                                  description="状态 5 秒自动刷新；llama.cpp 启停走「模型控制台」")
-        self.llama_row = Adw.ActionRow(title="llama.cpp · :8080", subtitle="探测中…")
-        if self.paths.model_console.exists():
-            btn = Gtk.Button(label="模型控制台")
-            btn.add_css_class("flat")
-            btn.set_valign(Gtk.Align.CENTER)
-            btn.connect("clicked", self._on_open_console)
-            self.llama_row.add_suffix(btn)
-        g1.add(self.llama_row)
-        self.whisper_row = Adw.ActionRow(title="whisper · :9081", subtitle="探测中…")
-        self.whisper_toggle = Gtk.Switch()
-        self.whisper_toggle.set_valign(Gtk.Align.CENTER)
-        self.whisper_toggle.connect("notify::active", self._on_local_asr)
-        self.whisper_row.add_suffix(self.whisper_toggle)
-        g1.add(self.whisper_row)
-        self.whisper_combo2 = Adw.ComboRow(title="语音识别模型")
-        wm = Gtk.StringList()
-        self.whisper_combo2.set_model(wm)
-        browse = Gtk.Button(label="浏览…")
-        browse.add_css_class("flat")
-        browse.set_valign(Gtk.Align.CENTER)
-        browse.connect("clicked", self._on_browse_model)
-        self.whisper_combo2.add_suffix(browse)
-        self.whisper_combo2.connect("notify::selected", self._on_whisper_model)
-        g1.add(self.whisper_combo2)
-
-        self.cloud_group = Adw.PreferencesGroup(
-            title="云端模型（按平台一行——同一平台可同时提供整理与识别模型，如 MiMo）",
-            description="地址/key/extra 平台共用；整理、识别模型与超时按角色分列（留空=不参与该功能）。"
-                        "填了再到「语音」页①② 勾入并排序才实际使用。KEY 明文存于本机清单文件（0600）。")
+        self.cloud_group = Adw.PreferencesGroup(title="云端模型")
         add_btn = Gtk.Button(label="＋ 新增平台")
         add_btn.add_css_class("flat")
         add_btn.connect("clicked", self._on_add_platform)
         self.cloud_group.set_header_suffix(add_btn)
-        return self._page(g1, self.cloud_group)
+        return self._page(self.cloud_group)
 
     # ---------- 数据 → UI ----------
     def sync_all(self):
@@ -575,26 +535,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         except ValueError:
             t = 0
         self.local_timeout.set_value(min(60000, max(0, t)))
+        self.local_asr_switch.set_active(ic["voice_local_asr"])
+        self.asr_endpoint.set_text(ic["voice_local_asr_url"] or "http://127.0.0.1:9081")
         self.chain_llm.refresh()
         self.chain_asr.refresh()
-        self._sync_combo(self.asr_combo)
-        self._sync_combo(self.whisper_combo2)
         self.rebuild_platforms()
         self._sync = False
-
-    def _sync_combo(self, combo):
-        """两个 whisper 模型下拉同源同步（=models 目录 *.bin + 清单外当前模型）。"""
-        cur = lxconf.resolve_whisper_model(self.paths)
-        items = lxconf.whisper_model_items(self.paths, cur)
-        model = combo.get_model()
-        model.splice(0, model.get_n_items(), [])
-        sel = -1
-        for i, it in enumerate(items):
-            model.append(it)
-            if cur and (it == cur or it == Path(cur).name):
-                sel = i
-        if sel >= 0:
-            combo.set_selected(sel)
 
     def _update_fuzzy_subtitle(self, all_on, groups):
         if all_on:
@@ -745,101 +691,33 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.toast("本地重排端点已保存（server 现读，保存即生效）")
         return False
 
-    def _on_open_console(self, _b):
-        lxconf.spawn_detached([str(self.paths.model_console), "menu"])
-
-    # ---------- whisper ----------
-    def _whisper_running(self) -> bool:
-        return lxconf.health_ok(f"http://127.0.0.1:{lxconf.whisper_port()}", timeout=1.5)
-
-    def _on_whisper_model(self, combo, _pspec):
+    def _on_asr_endpoint(self, row):
+        """本地识别端点逐键去抖落 input.conf（conf 优先于 env，热重载）。"""
         if self._sync:
             return
-        item = combo.get_model().get_item(combo.get_selected())
-        if item is None:
-            return
-        self._apply_model(item.get_string())
+        if self._key_src:
+            GLib.source_remove(self._key_src)
 
-    def _apply_model(self, item: str):
-        path = lxconf.whisper_item_path(self.paths, item)
-        if not Path(path).exists():
-            self.toast("模型文件不存在：" + path, error=True)
-            self._sync_combo(self.asr_combo)
-            self._sync_combo(self.whisper_combo2)
-            return
-        lxconf.set_voice_model(self.paths, path)
-        self._sync_combo(self.asr_combo)
-        self._sync_combo(self.whisper_combo2)
-        if self._whisper_running():
-            self.toast("识别模型已切换（服务重启中…）")
-            threading.Thread(target=self._whisper_restart_worker, daemon=True).start()
-        else:
-            self.toast("识别模型已选 " + Path(path).name + "（voice.json 已写；服务未运行，"
-                       "本地识别开关开启后生效）")
+        def do():
+            self._key_src = 0
+            lxconf.set_input_key(self.paths, "语音本地端点", row.get_text().strip())
+            self.toast("已保存（保存即生效）：本地识别端点")
+            return False
+        self._key_src = GLib.timeout_add(500, do)
 
-    def _whisper_restart_worker(self):
-        lxconf.stop_whisper(self.paths)
-        lxconf.start_whisper(self.paths)
-        self._wait_whisper()
-
-    def _whisper_start_worker(self):
-        lxconf.start_whisper(self.paths)
-        self._wait_whisper()
-
-    def _wait_whisper(self):
-        ok = False
-        for _ in range(100):
-            if lxconf.health_ok(f"http://127.0.0.1:{lxconf.whisper_port()}", timeout=1.0):
-                ok = True
-                break
-            time.sleep(0.5)
-        GLib.idle_add(self._whisper_done, ok)
-
-    def _whisper_done(self, ok: bool):
-        self.toast("识别服务已就绪" if ok else "已拉起但服务未就绪（看 voice/whisper-server.log）",
-                   error=not ok)
-        self.refresh_status()
-        return False
-
-    def _on_local_asr(self, sw, _pspec):
-        if self._sync:
-            return
-        on = sw.get_active()
-        lxconf.set_input_key(self.paths, "语音本地识别", "1" if on else "0")
-        if not self.paths.whisper_launcher.exists():
-            self.toast("启停脚本缺失（~/.local/bin/lingxi-whisper-server）；已仅写配置", error=True)
-            return
-        if on and not self._whisper_running():
-            self.toast("本地识别已开启（配置写入；whisper-server 拉起中…）")
-            threading.Thread(target=self._whisper_start_worker, daemon=True).start()
-        elif not on:
-            lxconf.stop_whisper(self.paths)
-            self.toast("本地识别已关闭（转写走云端识别链；重启/开机不再自启）")
-            self.refresh_status()
-
-    def _on_browse_model(self, _b):
-        def on_open(dialog, result):
-            try:
-                f = dialog.open_finish(result)
-            except Exception:
-                return
-            if f is not None:
-                self._apply_model(f.get_path())
-        dlg = Gtk.FileDialog(title="选择 whisper 模型（ggml *.bin）")
-        flt = Gtk.FileFilter()
-        flt.set_name("whisper 模型 (*.bin, *.ggml)")
-        flt.add_pattern("*.bin")
-        flt.add_pattern("*.ggml")
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        filters.append(flt)
-        dlg.set_filters(filters)
-        dlg.open(self, None, on_open)
 
     # ---------- 云端平台 ----------
     def _on_add_platform(self, _b):
-        self.store.registry.append(lxconf.conf_row())
+        reg = self.store.registry
+        taken = {r.get("sec", "").strip() for r in reg}
+        taken |= {r.get("name", "").strip() for r in reg}
+        base, i, name = "新平台", 2, "新平台"
+        while name in taken:
+            name = f"{base}{i}"
+            i += 1
+        reg.append(lxconf.conf_row(sec=name, name=name))
         self.rebuild_platforms()
-        self.toast("已新增平台（展开填写，改动即存）")
+        self.save("新增平台")
 
     def move_platform(self, prow: PlatformRow, delta: int):
         reg = self.store.registry
@@ -913,45 +791,17 @@ class SettingsWindow(Adw.ApplicationWindow):
             llama = lxconf.llama_status(self.paths)
         except Exception:
             llama = {"running": False, "model": "", "pid": None, "url": ""}
-        try:
-            running = self._whisper_running()
-        except Exception:
-            running = False
-        local_asr = lxconf.read_input_conf(self.paths)["voice_local_asr"]
-        ws_model = lxconf.resolve_whisper_model(self.paths)
-        GLib.idle_add(self._status_apply, llama, running, local_asr, ws_model)
+        GLib.idle_add(self._status_apply, llama)
 
-    def _status_apply(self, llama, whisper_running, local_asr, ws_model):
+    def _status_apply(self, llama):
         if llama["running"]:
             name = Path(llama["model"]).name if llama["model"] else "模型名未知"
             pid = f" · PID {llama['pid']}" if llama["pid"] else ""
             self.rerank_row.set_title("本地模型 :8080 · 运行中")
             self.rerank_row.set_subtitle(f"{name} · {llama['url']}{pid}")
-            self.llama_row.set_title(f"llama.cpp · :8080 · 运行中 · {name}")
-            self.llama_row.set_subtitle("逐键重排与语音整理本地节共用此实例（本地整理勾选时）")
         else:
             self.rerank_row.set_title("本地模型 :8080 · 未运行")
-            self.rerank_row.set_subtitle("逐键重排暂不可用（重排静默跳过），云端链不受影响；点「模型控制台」拉起")
-            self.llama_row.set_title("llama.cpp · :8080 · 未运行")
-            self.llama_row.set_subtitle("本地整理节不可达时自动落链上下一平台")
-        port = lxconf.whisper_port()
-        installed = self.paths.whisper_server_bin.exists()
-        pid_w = lxconf._pgrep_first("whisper-server")
-        if whisper_running:
-            tip = "运行中" + (f" · PID {pid_w}" if pid_w else "")
-        elif not installed:
-            tip = "未安装（转写走云端识别链；安装：scripts/install-voice.sh --cuda）"
-        else:
-            tip = "未运行（转写走云端识别链）"
-        self.whisper_row.set_title(f"whisper · :{port}")
-        self.whisper_row.set_subtitle(tip + (f" · {Path(ws_model).name}" if ws_model else " · 模型未配置"))
-        self._sync = True
-        self.whisper_toggle.set_active(local_asr)
-        self._sync = False
-        hint = "" if whisper_running else "当前本地模型未运行；"
-        cur = Path(ws_model).name if ws_model else ""
-        self.asr_combo.set_subtitle(hint + ("当前 " + cur if cur else "未配置模型"))
-        self.whisper_combo2.set_subtitle(hint + "与「语音」页同源（voice.json）；选择即存，服务运行中自动重启生效")
+            self.rerank_row.set_subtitle("逐键重排暂不可用（重排静默跳过），云端链不受影响")
         return False
 
 

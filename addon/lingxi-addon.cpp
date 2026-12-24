@@ -152,7 +152,9 @@ FCITX_CONFIGURATION(
     // P4 第二批 语音编辑: F9 = 用语音改写上一段上屏（说改法 → LLM 改写 →
     // 原地替换）。F9 曾是 V1 语音键（V1.3 起 Alt+Space/右 Alt 接管后闲置），
     // 语义同族；次要功能放远键可接受。
-    Option<bool> voiceEditF9{this, "VoiceEditF9", "F9 Voice Edit Hotkey", true};
+    // 2026-12-24 主人拍板缺省关（改写链依赖应用 surrounding text，覆盖面
+    // 不稳；需要时设置页/配置文件显式开）。实机 conf 已显式 False。
+    Option<bool> voiceEditF9{this, "VoiceEditF9", "F9 Voice Edit Hotkey", false};
     // 2026-12-24 设置界面入口：fcitx5 配置工具「灵犀」附加组件页出现启动按钮
     // （ExternalOption → configtool 抽取命令拉起，对位 win 任务栏右键→「配置」）。
     // 路径按 $HOME 运行时拼（不硬编码机器路径）；安装器未就位时点击无效果，

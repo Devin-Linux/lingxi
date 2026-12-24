@@ -141,8 +141,13 @@ impl Config {
         let asr_cloud_chain = std::env::var_os("LINGXI_VOICE_ASR_CLOUD")
             .map(PathBuf::from)
             .unwrap_or_else(default_asr_cloud_path);
-        let asr_server = std::env::var("LINGXI_VOICE_ASR_SERVER_URL")
-            .ok()
+        // 本地 ASR 端点（2026-12-24 主人拍板端点字段化）：input.conf
+        // 「语音本地端点」（设置界面「本地识别端点」写入，热重载经
+        // input_conf::poll_global 进 Watch）> env 显式（env.d 旧装机口径）
+        // > 未配置（本地臂禁用，报错文案沿用）。conf 优先于 env：设置
+        // 字段是用户显式意图，须压过装机期遗留 env 行。
+        let asr_server = crate::input_conf::voice_local_asr_url()
+            .or_else(|| std::env::var("LINGXI_VOICE_ASR_SERVER_URL").ok())
             .filter(|s| !s.trim().is_empty());
         // 启用门（2026-11-15 随 CLI 兜底层退役重写）：语音可用 = 有本地常驻
         // whisper-server 或云端识别链，二者齐备其一即可——server 不在跑时
