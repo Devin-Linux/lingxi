@@ -14,7 +14,7 @@
 #     server 热重载，保存即生效）；
 #   页3「模型配置」= 云端平台卡列表（2026-12-24 主人令「取消本地模型，仅保留
 #     云端模型；界面按 Linux」对齐 settings/lingxi-settings.py PlatformRow 同款：
-#     卡头 名称+整理·识别副题 / 删除·测试·下移·上移·展开五钮，展开 8 字段
+#     卡头 名称+整理·识别副题 / 删除·连接检测·下移·上移·展开五钮，展开 8 字段
 #     名称/地址/API KEY(遮蔽+眼睛)/整理模型/整理超时/识别模型/识别超时/扩展参数，
 #     500ms 去抖改动即存；本地模型卡撤除=llama/whisper 启停与「浏览」退出设置
 #     〔Linux 同款哲学：llama 拉起归 start-llama-server.cmd，whisper 模型选择走
@@ -1917,8 +1917,8 @@ $PlatformCardXaml = @'
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
         <Button x:Name="bDel" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"
                 Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="删除平台（.bak 保留上一版）"/>
-        <Button x:Name="bTest" Content="测" FontSize="12" FontWeight="SemiBold"
-                Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="测试整理口"/>
+        <Button x:Name="bTest" Content="连接检测" FontSize="12"
+                Height="26" Padding="8,0" Margin="0,0,6,0" ToolTip="连接检测"/>
         <Button x:Name="bDown" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
                 Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="下移"/>
         <Button x:Name="bUp" Content="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="11"
@@ -2086,7 +2086,7 @@ function New-PlatformCard([int]$idx) {
             $c.keyPw.Visibility = "Collapsed"; $c.keyTx.Visibility = "Visible"
         }
     })
-    # 卡头五钮（Tag=本卡引用；顺序同 Linux 截图：删除/测试/下移/上移/展开）
+    # 卡头五钮（Tag=本卡引用；顺序同 Linux 截图：删除/连接检测/下移/上移/展开）
     foreach ($pair in @(@("bDel", "Del"), @("bTest", "Test"), @("bDown", "Down"),
                         @("bUp", "Up"), @("bChev", "Chev"))) {
         $btn = $b.FindName($pair[0])
@@ -2169,14 +2169,14 @@ function Remove-PlatformRow($c) {
 function Test-PlatformRow($c) {
     $r = $c.row
     if (([string]$r.llm_model).Trim() -eq "") {
-        [void][System.Windows.MessageBox]::Show($win, "该平台未填「整理模型」，测试口不可用", "测试")
+        [void][System.Windows.MessageBox]::Show($win, "该平台未填「整理模型」，连接检测不可用", "连接检测")
         return
     }
     $p = @{ url = [string]$r.url; model = [string]$r.llm_model; key = [string]$r.key; extra = [string]$r.extra }
     $res = Test-Endpoint $p
     $tag = if ($res.ok) { "✅ 通过" } else { "❌ 失败" }
     $icon = if ($res.ok) { [System.Windows.MessageBoxImage]::Information } else { [System.Windows.MessageBoxImage]::Error }
-    [void][System.Windows.MessageBox]::Show($win, "$tag`n$($res.msg)", ("测试 " + [string]$r.name), 'OK', $icon)
+    [void][System.Windows.MessageBox]::Show($win, "$tag`n$($res.msg)", ("连接检测 · " + [string]$r.name), 'OK', $icon)
 }
 # ---- 平台模板对话框（2026-12-24 主人拍板「三平台固定参数，贴 key 即用」；与 Linux
 #      settings/lingxi-settings.py PresetAddDialog 同语义）。深色控件=合并主窗
@@ -2360,7 +2360,7 @@ function Show-PresetAddDialog {
 }
 
 # 「＋新增平台」→ 平台模板对话框（2026-12-24 主人拍板；「空白平台」选项内含原
-# 直加行为）。删除/测试/上下移已随 DataGrid 撤除进各平台卡头（见页3 卡构建段）；
+# 直加行为）。删除/连接检测/上下移已随 DataGrid 撤除进各平台卡头（见页3 卡构建段）；
 # 页底「关闭」钮随 12-24 主人令撤除（=右上角系统 ✕ 等价冗余，Linux 同款亦无）
 $win.FindName("addBtn").Add_Click({ Show-PresetAddDialog })
 # 关窗保存只在真使用时挂——AutoSaveTest 的 Close() 会触发 Closing，彼时探针
