@@ -196,9 +196,10 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
   `lingxi-whisper-server` 启停；:9081 归设置界面，桌面「灵犀语音LLM」开关并存）。
   **模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
   > `voice.json` 的 model > 默认 large-v3-turbo；win 侧 2026-12-21 起由
-  ime_lingxi 现读 voice.json——配置编辑器切模型（语音页① 下拉，选择即存）
-  写它；服务运行中自动重启 whisper-server，
-  未运行仅存配置不拉起（默认关拍板，启停不入设置=2026-12-24 同 Linux），
+  ime_lingxi 现读 voice.json——**12-24 晚令起编辑器只读自检不写它**：
+  语音页下拉与「选择即存→重启 whisper」撤除=切模型手改 voice.json，
+  界面本地模型框按端口对号进程命令行自检显现役模型
+  （默认关拍板，启停不入设置=2026-12-24 同 Linux），
   重启/换机后选择不回退；切模型保留 local_asr 现值）。
   总开关开 + exe+模型齐备才注入
   `LINGXI_VOICE_ASR_SERVER_URL`——缺一即 ≤60s 直接云端链（win 退化态）。
@@ -214,7 +215,7 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `LINGXI_VOICE_DISABLED` | 未设 | `=1` 整体关闭语音（纯拼音行为不变） |
-| `LINGXI_VOICE_ASR_MODEL` | `voice.json` 的 `model` | whisper-server 加载的模型路径（启动器读取：env > `voice.json` > 默认 large-v3-turbo；win 同款优先级，编辑器切模型写 voice.json + 重启服务） |
+| `LINGXI_VOICE_ASR_MODEL` | `voice.json` 的 `model` | whisper-server 加载的模型路径（启动器读取：env > `voice.json` > 默认 large-v3-turbo；win 同款优先级；编辑器 UI 切模型入口已随 12-24 晚令撤除=界面只读自检、手改 voice.json） |
 | `LINGXI_VOICE_ASR_TIMEOUT_MS` | `25000` | 单次 ASR 超时；input.conf「语音本地超时毫秒」（12-24，>0 时）优先于本值，只管本地转写臂，0=落本档 |
 | `LINGXI_VOICE_RECORD_DEVICE` | 默认输入设备 | `parec -d` / `arecord -D` 的设备名 |
 | `LINGXI_VOICE_MAX_MS` | `180000` | 最长录音，到时自动结束（封顶 230s：云端 ASR 唯一硬限 Base64≤10MB，16k mono WAV ≈234s 触顶）；**录音超 60s 最终转写直接走云端**（配 60s 超时下限），60s 以内先打本地 whisper（本地识别默认关，未开启=直接云端） |

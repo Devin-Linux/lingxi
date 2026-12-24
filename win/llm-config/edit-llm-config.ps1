@@ -10,9 +10,11 @@
 #     每次调用现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」
 #     对齐、同日追加「模型按端口自动识别」+「PID 段自动识别」）；
 #   页2「语音」= 语音识别 / 语音输入整理 / 上屏方式 三卡（12-24 主人令：模块
-#     编号 ①②③ 撤除；识别/整理两卡列表行「平台 · 模型」同令）（直接上屏=缺省，
-#     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
-#     server 热重载，保存即生效）；
+#     编号 ①②③ 撤除；识别/整理两卡列表行「平台 · 模型」同令；同日晚令识别卡
+#     重构=卡题改「语音识别」，分「云端模型」「本地模型」两级标题，云端组标题行
+#     最右「＋ 增加模型」钮=弹候选菜单勾入链〔候选池下拉与「＋勾入」撤除〕）
+#     （直接上屏=缺省，弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——
+#     win 前端每会话现读、server 热重载，保存即生效）；
 #   页3「模型配置」= 云端平台卡列表（2026-12-24 主人令「取消本地模型，仅保留
 #     云端模型；界面按 Linux」对齐 settings/lingxi-settings.py PlatformRow 同款：
 #     卡头 名称+整理·识别副题 / 删除·连接检测·下移·上移·展开五钮，展开 8 字段
@@ -30,15 +32,17 @@
 #     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
 #     旧格式清单自动从两链重建+同名合并（行为零变化）。
 #   语音页「语音识别」卡 本地模型组（2026-12-24 主人令「参考逐键重排设置，
-#     显示状态和本地端点」对齐 Linux 语音页同轮定案）：状态行（「:9081 ·
-#     运行中/未运行」，随页1 同一 5s 探测）+ 本地模型下拉（voice.json，选择
-#     即存；服务运行中→重启就绪，未运行→仅保存不拉起；旧「当前本地模型未运行」
-#     框内提示项撤除=未运行由状态行表达）+ 地址（含端口）可编辑 + PID 只读
-#     自动识别 + 超时（毫秒）可编辑——input.conf「语音本地端点/语音本地超时
-#     毫秒」两键，server 转写臂每轮现读=保存即生效不须重启（master 7db8170
-#     顺带修：端点此前只在启动期读一次）。
-#     〔同日更早主人令：页3「语音识别」下拉与「浏览…」随本地模型卡撤除，
-#     whisper 模型选择收敛语音页「语音识别」卡一处。〕
+#     显示状态和本地端点」对齐 Linux 语音页同轮定案；同日晚令再构）：标题行
+#     即折叠头（「▾/▸ 本地模型 :9081 · 运行中/未运行/地址无效」，随页1 同一
+#     5s 探测；点击开合，未运行/地址无效缺省折叠，运行态翻转时重置手动开合）
+#     + 地址（含端口）可编辑 + 本地模型只读（按端口对号进程命令行 -m/--model
+#     自检=PID 同款机制；远端/隧道无本机进程=「无法自检」；未运行显 voice.json
+#     现值）+ PID 只读自动识别 + 超时（毫秒）可编辑——input.conf「语音本地
+#     端点/语音本地超时毫秒」两键，server 转写臂每轮现读=保存即生效不须重启
+#     （master 7db8170 顺带修：端点此前只在启动期读一次）。
+#     〔同日晚令拍板：本地模型下拉与「选择即存→重启 whisper」撤除=编辑器从此
+#     零 whisper 进程控制，切模型回归手改 voice.json，拉起/自启归脚本与 IME，
+#     勿重提；更早同日令「模型选择收敛语音页一处」随之作废。〕
 #   逐键级仅本地可行（2026-11-22 实测定案）不变；端点可配、模型自动识别（Linux
 #     同款 local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、
 #     超时 0=留空=服务端默认 250ms）；win 1.7B 仍常驻 :8080 = A9 唯一消费方。语音
@@ -63,9 +67,7 @@ $Script:InputConfPath = Join-Path $env:LOCALAPPDATA "lingxi\input.conf"
 $Script:LocalLlmPath = if ($env:LINGXI_LOCAL_LLM_CHAIN) { $env:LINGXI_LOCAL_LLM_CHAIN }
                        else { Join-Path $env:LOCALAPPDATA "lingxi\local-llm.conf" }
 $Script:WhisperDir = Join-Path $env:LOCALAPPDATA "lingxi\voice\whisper"
-$Script:WhisperExe = Join-Path $Script:WhisperDir "bin\whisper-server.exe"
 $Script:WhisperModelsDir = Join-Path $Script:WhisperDir "models"
-$Script:WhisperLog = Join-Path $Script:WhisperDir "whisper-server.log"
 $Script:WhisperPort = 9081
 $Script:WhisperDefaultModel = Join-Path $Script:WhisperModelsDir "ggml-large-v3-turbo-q5_0.bin"
 
@@ -403,7 +405,20 @@ function Prune-Sel {
     return ,$warn
 }
 
-# ---- voice.json（「语音识别」卡 本地识别模型 + local_asr 自启标志）----
+function Get-AsrCandidates {
+    # 「云端模型」组可增加的平台=清单中带识别模型、未勾入（数据级函数，
+    # SelfTest 直测；原候选池下拉同口径，2026-12-24 晚令「＋ 增加模型」弹菜单用）
+    $out = @()
+    foreach ($r in $Script:Registry) {
+        $nm = ([string]$r.name).Trim()
+        if ((Has-AsrRole $r) -and -not ($Script:SelAsr -contains $nm)) { $out += $nm }
+    }
+    return $out
+}
+
+# ---- voice.json（本地识别模型 + local_asr 自启标志；编辑器 UI 写入口已随
+#      2026-12-24 晚令「本地模型按端口自行检测」撤除，读写件保留=探针与外部
+#      脚本/手改口径）----
 function Read-VoiceJson {
     # voice.json 的 model 字段（空串 = 未设）。文件须无 BOM（ime_lingxi.py
     # 以 encoding="utf-8" 读，BOM 会让 json.load 抛错静默落默认模型）。
@@ -692,8 +707,10 @@ function Get-WhisperStatus([string]$base, [int]$port) {
     # /health；PID=whisper-server 进程按命令行 --port 对号，多实例各归各位，
     # 无 --port=whisper.cpp 缺省 8080 对不上号=空宁缺毋张冠李戴〔Linux
     # whisper_status 同款〕；无本机进程而端口在听=监听者名→隧道/远端可辨。
-    # 此件不碰进程；whisper 启停归脚本/模型选择即存=不夺权）
-    $res = @{ running = $false; pid = ""; url = $base; listener = "" }
+    # model=同进程命令行 -m/--model 捕获〔2026-12-24 晚令「本地模型按端口自行
+    # 检测」的数据源；引号路径优先，无 -m=空=上层显「无法自检」〕。
+    # 此件不碰进程；whisper 启停归脚本/IME=不夺权）
+    $res = @{ running = $false; pid = ""; url = $base; listener = ""; model = "" }
     try {
         $r = Invoke-WebRequest -Uri "$base/health" -UseBasicParsing -TimeoutSec 2
         $res.running = ($r.StatusCode -eq 200)
@@ -707,6 +724,11 @@ function Get-WhisperStatus([string]$base, [int]$port) {
                   })
         if ($mine.Count -gt 0) {
             $res.pid = (@($mine | ForEach-Object { "$($_.ProcessId)" }) -join "/")
+            foreach ($p0 in $mine) {
+                $cl0 = [string]$p0.CommandLine
+                if ($cl0 -match '(-m|--model)[= ]"([^"]+)"') { $res.model = $Matches[2]; break }
+                if ($cl0 -match '(-m|--model)[= ](\S+)') { $res.model = $Matches[2]; break }
+            }
         }
     } catch { }
     if ($res.pid -eq "") {
@@ -732,13 +754,6 @@ function Resolve-WhisperModel {
     if ($m -ne "" -and (Test-Path $m)) { return $m }
     if (Test-Path $Script:WhisperDefaultModel) { return $Script:WhisperDefaultModel }
     return ""
-}
-
-function Resolve-ModelItem([string]$item) {
-    # 下拉项 -> 模型路径：含路径分隔符 = 绝对路径（清单外模型），否则 = 清单目录内文件名
-    if ($item -eq "") { return "" }
-    if ($item -match '[\\/]') { return $item }
-    return (Join-Path $Script:WhisperModelsDir $item)
 }
 
 function Test-Endpoint([hashtable]$p) {
@@ -790,46 +805,11 @@ function Test-Endpoint([hashtable]$p) {
     }
 }
 
-# ---- 本地进程探活/拉起（whisper :9081。llama 探活拉起件随 2026-12-24 本地
-#      模型卡撤除：Get-LlamaRunning/Wait-LlamaReady/LlamaDir 已删，llama 状态
-#      只读走 Get-LlamaStatus，拉起归 start-llama-server.cmd〔勿重提〕）----
-
-function Get-WhisperRunning { return [bool](Get-Process whisper-server -ErrorAction SilentlyContinue) }
-
-function Wait-WhisperReady([int]$seconds) {
-    for ($i = 0; $i -lt $seconds; $i++) {
-        try {
-            $r = Invoke-WebRequest -Uri "http://127.0.0.1:$($Script:WhisperPort)/health" -UseBasicParsing -TimeoutSec 2
-            if ($r.StatusCode -eq 200) { return $true }
-        } catch { }
-        Start-Sleep -Seconds 1
-    }
-    return $false
-}
-
-function Stop-WhisperServer {
-    Get-Process whisper-server -ErrorAction SilentlyContinue | Stop-Process -Force
-    # 等进程退净再放手（端口未释放时新实例 bind 失败会静默退场）
-    for ($i = 0; $i -lt 10; $i++) {
-        if (-not (Get-WhisperRunning)) { return $true }
-        Start-Sleep -Milliseconds 500
-    }
-    return $false
-}
-
-function Start-WhisperServer([string]$model) {
-    # 参数与 ime_lingxi.py _ensure_whisper_server 同款（-m 模型 --host --port -l zh）；
-    # 日志轮转：旧 log 让位 .prev 后重开（Start-Process 重定向是覆盖写，
-    # IME 侧是追加写，两种并存不互毁）
-    if (-not (Test-Path $Script:WhisperExe)) { throw "whisper-server.exe 不存在：$Script:WhisperExe" }
-    if (Test-Path $Script:WhisperLog) {
-        Move-Item $Script:WhisperLog "$Script:WhisperLog.prev" -Force -ErrorAction SilentlyContinue
-    }
-    Start-Process -FilePath $Script:WhisperExe `
-        -ArgumentList @('-m', $model, '--host', '127.0.0.1', '--port', "$($Script:WhisperPort)", '-l', 'zh') `
-        -RedirectStandardOutput $Script:WhisperLog -RedirectStandardError "$Script:WhisperLog.err" `
-        -WindowStyle Hidden
-}
+# ---- 本地进程探活/拉起件已全撤（2026-12-24 晚令「本地模型按端口自行检测」
+#      随下拉一并删除 whisper 族 Get-WhisperRunning/Wait-WhisperReady/
+#      Stop/Start-WhisperServer；llama 族更早随本地模型卡撤除）：编辑器从此
+#      零本地进程控制，状态只读走 Get-LlamaStatus/Get-WhisperStatus，拉起/
+#      自启归脚本与 IME〔勿重提〕）----
 
 if ($TestLocal) {
     # 端点走 local-llm.conf（页1 同源）；模型取清单现值（留空=请求体不带 model）
@@ -876,6 +856,17 @@ if ($SelfTest) {
     [void]$Script:SelAsr.Add("B")   # B 无识别模型 → 应被修剪
     $warn = Prune-Sel
     $ok = $ok -and ($warn.Count -eq 1) -and ($Script:SelAsr.Count -eq 1)
+    # 「云端模型」增加候选口径（2026-12-24 晚令弹菜单数据源 Get-AsrCandidates）：
+    # =带识别模型、未勾入。现 SelAsr=[MiMo]、B 无识别模型 → 候选空；C 加识别
+    # 模型后应成为唯一候选（不影响后续链生成——C 不在勾选集合）
+    $ok = $ok -and ((Get-AsrCandidates).Count -eq 0)
+    $rC = New-PlatformRow
+    $rC.name = "C"; $rC.asr_model = "asr-c"
+    $regSaved = $Script:Registry          # Registry=定长数组，换探针数组再还原
+    $Script:Registry = @($regSaved) + @($rC)
+    $cands = Get-AsrCandidates
+    $Script:Registry = $regSaved
+    $ok = $ok -and ($cands.Count -eq 1) -and ($cands[0] -eq "C")
     $crows = @()
     foreach ($nm in $Script:SelLlm) { $p = Find-Platform $nm; if ($p -and (Has-LlmRole $p)) {
         $crows += @{ name = $p.name; url = $p.url; model = $p.llm_model; key = $p.key; timeout = $p.llm_timeout; extra = $p.extra } } }
@@ -1071,7 +1062,7 @@ if ($SelfTest) {
     $Script:LocalLlmPath = $origLL
     $ok = $ok -and $okL
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关/单键读写 + 平台模板 + 本地端点）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + 增加模型候选 + voice.json + input.conf 上屏开关/单键读写 + 平台模板 + 本地端点）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -1403,8 +1394,17 @@ $xamlStr = @'
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock x:Name="asrTitle" Style="{StaticResource CardTitle}"
-                           Text="语音识别 · 云端识别为主，本地 whisper 备用"/>
-                <TextBlock Style="{StaticResource SubText}"
+                           Text="语音识别"/>
+                <Grid Margin="0,2,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Grid.Column="0" Text="云端模型" FontSize="14" FontWeight="SemiBold"
+                             VerticalAlignment="Center"/>
+                  <Button x:Name="btnAsrAddModel" Grid.Column="1" Content="＋ 增加模型"/>
+                </Grid>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,6,0,0"
                            Text="云端识别链（识别默认走云端；平台需在「模型配置」页填「识别模型」；列表序=兜底顺序，本地开启且失败或录音&gt;60s 时按序启用）"/>
                 <Grid Margin="0,8,0,0">
                   <Grid.ColumnDefinitions>
@@ -1413,50 +1413,47 @@ $xamlStr = @'
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <ListBox x:Name="lstAsr" Grid.Column="0" Height="64" Margin="0,0,12,0"/>
-                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                    <ComboBox x:Name="poolAsr" HorizontalAlignment="Stretch"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                      <Button x:Name="btnAsrAdd" Content="＋ 勾入" Margin="0,0,8,0"/>
-                      <Button x:Name="btnAsrDel" Content="✕ 移出"/>
-                    </StackPanel>
-                  </StackPanel>
                   <StackPanel Grid.Column="2" VerticalAlignment="Top">
                     <Button x:Name="btnAsrUp" Content="▲ 上移" Margin="0,0,0,8"/>
-                    <Button x:Name="btnAsrDown" Content="▼ 下移"/>
+                    <Button x:Name="btnAsrDown" Content="▼ 下移" Margin="0,0,0,8"/>
+                    <Button x:Name="btnAsrDel" Content="✕ 移出"/>
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
                 <Rectangle Height="1" Fill="{StaticResource Line}" Margin="0,14,0,0"/>
                 <TextBlock x:Name="asrLocalTitle" Margin="0,12,0,0" FontSize="14"
-                           FontWeight="SemiBold" Text="本地模型 :9081 · 探测中…"/>
-                <TextBlock x:Name="asrLocalDetail" Style="{StaticResource SubText}" Margin="0,4,0,0"/>
-                <Grid Margin="0,10,0,0">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="150"/>
-                    <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                  </Grid.RowDefinitions>
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,10"/>
-                  <ComboBox x:Name="asrCombo" Grid.Row="0" Grid.Column="1" Width="400" HorizontalAlignment="Left"/>
-                  <TextBlock Grid.Row="1" Grid.Column="0" Text="地址（含端口）" VerticalAlignment="Center" Margin="0,0,12,10"/>
-                  <TextBox x:Name="asrLocalUrl" Grid.Row="1" Grid.Column="1" Width="400" HorizontalAlignment="Left" Margin="0,0,0,10"/>
-                  <TextBlock Grid.Row="2" Grid.Column="0" Text="PID（自动识别）" VerticalAlignment="Center" Margin="0,0,12,10"/>
-                  <TextBox x:Name="asrLocalPid" Grid.Row="2" Grid.Column="1" Width="400" HorizontalAlignment="Left" IsReadOnly="True" Margin="0,0,0,10"/>
-                  <TextBlock Grid.Row="3" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
-                    <!-- Padding=0 覆盖隐式样式 14,6：32dp 小方按钮否则内容区只剩 2px，单字符被裁没（页1 同款） -->
-                    <Button x:Name="asrTimeoutDec" Content="−" Width="32" Padding="0" Margin="0,0,6,0"/>
-                    <TextBox x:Name="asrLocalTimeout" Width="110" HorizontalContentAlignment="Center"/>
-                    <Button x:Name="asrTimeoutInc" Content="＋" Width="32" Padding="0" Margin="6,0,0,0"/>
-                  </StackPanel>
-                </Grid>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
-                           Text="缺省 http://127.0.0.1:9081；超时 0 = 服务端默认（25000 毫秒）；server 转写臂每轮现读=保存即生效。"/>
+                           FontWeight="SemiBold" Cursor="Hand" ToolTip="点击展开 / 折叠本地参数"
+                           Text="▸ 本地模型 :9081 · 探测中…"/>
+                <!-- 折叠容器：标题行点击开合；未运行/地址无效缺省折叠（Update-AsrLocalStatus） -->
+                <StackPanel x:Name="asrLocalRows">
+                  <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="150"/>
+                      <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="地址（含端口）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                    <TextBox x:Name="asrLocalUrl" Grid.Row="0" Grid.Column="1" Width="400" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                    <TextBox x:Name="asrLocalModel" Grid.Row="1" Grid.Column="1" Width="400" HorizontalAlignment="Left" IsReadOnly="True" Margin="0,0,0,10"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="PID（自动识别）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                    <TextBox x:Name="asrLocalPid" Grid.Row="2" Grid.Column="1" Width="400" HorizontalAlignment="Left" IsReadOnly="True" Margin="0,0,0,10"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+                      <!-- Padding=0 覆盖隐式样式 14,6：32dp 小方按钮否则内容区只剩 2px，单字符被裁没（页1 同款） -->
+                      <Button x:Name="asrTimeoutDec" Content="−" Width="32" Padding="0" Margin="0,0,6,0"/>
+                      <TextBox x:Name="asrLocalTimeout" Width="110" HorizontalContentAlignment="Center"/>
+                      <Button x:Name="asrTimeoutInc" Content="＋" Width="32" Padding="0" Margin="6,0,0,0"/>
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
+                             Text="缺省 http://127.0.0.1:9081；超时 0 = 服务端默认（25000 毫秒）；server 转写臂每轮现读=保存即生效。"/>
+                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -1719,13 +1716,14 @@ function Get-ItemIndexByTag($lst, [string]$name) {
 }
 
 function Sync-CloudUi {
-    # 「语音」页 识别/整理 列表与候选池（池=清单中具备对应角色模型、未勾入的
-    # 平台）；行/池项=「平台 · 模型」（12-24 主人令），平台名进 Tag
+    # 「语音」页 识别/整理 列表与整理候选池（池=清单中具备整理模型、未勾入的
+    # 平台；识别侧候选改由「＋ 增加模型」弹菜单现取=Get-AsrCandidates，
+    # 2026-12-24 晚令池下拉撤除）；行/池项=「平台 · 模型」（12-24 主人令），
+    # 平台名进 Tag
     $Script:ComboSyncing = $true
     $lstCleanup = $win.FindName("lstCleanup")
     $poolCleanup = $win.FindName("poolCleanup")
     $lstAsr = $win.FindName("lstAsr")
-    $poolAsr = $win.FindName("poolAsr")
     $lstCleanup.Items.Clear()
     foreach ($nm in $Script:SelLlm) {
         $p = Find-Platform $nm
@@ -1743,12 +1741,6 @@ function Sync-CloudUi {
         $p = Find-Platform $nm
         $m = if ($p) { ([string]$p.asr_model).Trim() } else { "" }
         [void]$lstAsr.Items.Add((New-ChainItem $nm $m))
-    }
-    $poolAsr.Items.Clear()
-    foreach ($r in $Script:Registry) {
-        if ((Has-AsrRole $r) -and -not ($Script:SelAsr -contains ([string]$r.name).Trim())) {
-            [void]$poolAsr.Items.Add((New-PoolItem ([string]$r.name).Trim() ([string]$r.asr_model).Trim()))
-        }
     }
     # 保留选中（▲▼/勾入后重建列表不丢焦点——WinForms 轮实锤坑，同款修法；
     # 行带模型后改按 Tag 定位）
@@ -1796,38 +1788,6 @@ function Populate-Grid {
     }
 }
 
-function Combo-SelectedItem($cb) {
-    # 选中项文本（提示项是禁用的 ComboBoxItem，取其 Content）
-    $s = $cb.SelectedItem
-    if ($s -is [System.Windows.Controls.ComboBoxItem]) { return [string]$s.Content }
-    return [string]$s
-}
-
-function Sync-WhisperCombos {
-    # 「语音识别」卡「本地模型」下拉同步（=models 目录 *.bin 按名排序 + 清单外
-    # 当前模型绝对路径；2026-12-24 主人令页3 下拉撤除后单框）。旧「当前本地模型
-    # 未运行」框内提示项随同日本地端点轮撤除——未运行由状态行表达（asrLocalTitle）、
-    # 已配置模型由选中项直接显示（12-22 未运行提示令 + 12-24 模型可见令两全，
-    # 形态换成页1 同款）。
-    $Script:ComboSyncing = $true
-    $cb = $win.FindName("asrCombo")
-    $cur = Resolve-WhisperModel
-    $cb.Items.Clear()
-    if (Test-Path $Script:WhisperModelsDir) {
-        Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
-            Sort-Object Name |
-            ForEach-Object { [void]$cb.Items.Add($_.Name) }
-    }
-    if ($cur -ne "") {
-        $curName = [IO.Path]::GetFileName($cur)
-        if ($cb.Items.IndexOf($curName) -lt 0) { [void]$cb.Items.Add($cur) }
-        $sel = $cb.Items.IndexOf($curName)
-        if ($sel -lt 0) { $sel = $cb.Items.IndexOf($cur) }
-        $cb.SelectedIndex = $sel
-    }
-    $Script:ComboSyncing = $false
-}
-
 function Update-LocalStatus {
     # 页1 本地进程状态（5s 定时+Loaded 跑）。口径=Linux A31 + 主人 12-24 两令：
     # 状态行只报「端口是否在运行」单行；模型/PID 自动识别进端点卡只读框
@@ -1848,14 +1808,27 @@ function Update-LocalStatus {
     Set-RerankAutoRows ([string](Read-LocalLlmConf).model) $st
 }
 
+$Script:AsrLocalOpen = $true      # 本地模型组当前展开视觉（Set-AsrLocalRows 维护）
+$Script:AsrLocalStateKey = ""     # 上次自动折叠规则应用的运行态（run/stop/bad）
+
+function Set-AsrLocalRows([bool]$open) {
+    # 本地模型组开合（标题行点击或自动规则；只动 asrLocalRows 容器可见性）
+    $Script:AsrLocalOpen = $open
+    $win.FindName("asrLocalRows").Visibility = if ($open) { "Visible" } else { "Collapsed" }
+}
+
 function Update-AsrLocalStatus {
-    # 语音识别卡 本地模型状态行 + PID 只读框（页1 Update-LocalStatus 同一 5s
-    # 定时+Loaded 旁挂跑；Linux 语音页 _status_apply 同口径）。地址无效=红字
-    # 报错不探测；PID 四态=本机 whisper-server（按 --port 对号）/ 无本机进程
-    # 而端口在听=监听者名·疑似隧道远端 / 监听进程未知 / 未运行（Linux
-    # pid_status_text 同款文案）。
+    # 语音识别卡 本地模型组（页1 Update-LocalStatus 同一 5s 定时+Loaded 旁挂跑；
+    # Linux 语音页 _status_apply 同口径）。标题行=组折叠头（▾/▸ 前缀+点击开合）：
+    # 未运行/地址无效缺省折叠、运行中展开；运行态翻转时重置手动开合并应用缺省，
+    # 同一运行态内 5s 定时不覆盖手动选择。地址无效=红字报错不探测。本地模型只读
+    # 框=按端口对号进程命令行 -m/--model 自检（PID 同款机制；无本机进程=隧道/
+    # 远端「无法自检（非本机进程）」；本机进程但无 -m=「无法自检」；未运行显
+    # voice.json 现值=下次拉起生效）。PID 四态=本机 whisper-server（按 --port
+    # 对号）/ 无本机进程而端口在听=监听者名·疑似隧道远端 / 监听进程未知 /
+    # 未运行（Linux pid_status_text 同款文案）。
     $title = $win.FindName("asrLocalTitle")
-    $detail = $win.FindName("asrLocalDetail")
+    $mBox = $win.FindName("asrLocalModel")
     $pBox = $win.FindName("asrLocalPid")
     $base = Get-AsrEndpointBase
     $port = 9081
@@ -1865,26 +1838,39 @@ function Update-AsrLocalStatus {
         if ($u.Port -gt 0) { $port = $u.Port }
         if (-not (($u.Scheme -eq "http") -or ($u.Scheme -eq "https")) -or ("$($u.Host)" -eq "")) { $valid = $false }
     } catch { $valid = $false }
+    $st = $null
+    $stateKey = "run"
     if (-not $valid) {
-        $title.Foreground = $Script:BrErr
-        $title.Text = "本地模型 · 地址无效"
-        $detail.Text = "「地址（含端口）」不是可解析的 http(s) 地址——修正后保存即生效"
-        if ($pBox.Text -ne "未运行") { $pBox.Text = "未运行" }
-        $pBox.Foreground = $Script:BrSub
-        return
+        $stateKey = "bad"
+    } else {
+        $st = Get-WhisperStatus $base $port
+        if (-not $st.running) { $stateKey = "stop" }
     }
-    $st = Get-WhisperStatus $base $port
-    if ($st.running) {
+    if ($stateKey -ne $Script:AsrLocalStateKey) {
+        $Script:AsrLocalStateKey = $stateKey
+        Set-AsrLocalRows ($stateKey -eq "run")
+    }
+    $arrow = if ($Script:AsrLocalOpen) { "▾" } else { "▸" }
+    $mTxt = "—"
+    if ($stateKey -eq "run") {
         $title.Foreground = $Script:BrOk
-        $title.Text = "本地模型 :$port · 运行中"
-        $detail.Text = ""
+        $title.Text = "$arrow 本地模型 :$port · 运行中"
+        $dm = ([string]$st.model).Trim()
+        if ($dm -ne "") { $mTxt = [IO.Path]::GetFileName($dm) }
+        elseif (([string]$st.pid).Trim() -ne "") { $mTxt = "无法自检" }
+        else { $mTxt = "无法自检（非本机进程）" }
+    } elseif ($stateKey -eq "stop") {
+        $title.Foreground = $Script:BrErr
+        $title.Text = "$arrow 本地模型 :$port · 未运行"
+        $cfg = Resolve-WhisperModel
+        if ($cfg -ne "") { $mTxt = [IO.Path]::GetFileName($cfg) }
     } else {
         $title.Foreground = $Script:BrErr
-        $title.Text = "本地模型 :$port · 未运行"
-        $detail.Text = "本地识别暂不可用（转写走云端识别链），云端链不受影响"
+        $title.Text = "$arrow 本地模型 · 地址无效"
     }
+    if ($mBox.Text -ne $mTxt) { $mBox.Text = $mTxt }
     $pTxt = "未运行"; $pFg = $Script:BrSub
-    if ($st.running) {
+    if ($stateKey -eq "run") {
         $pp = ([string]$st.pid).Trim()
         $ll = ([string]$st.listener).Trim()
         if ($pp -ne "") { $pTxt = "$pp（本机 whisper-server）" }
@@ -1895,41 +1881,10 @@ function Update-AsrLocalStatus {
     $pBox.Foreground = $pFg
 }
 
-# ---- 「语音识别」卡 本地模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
-#      未运行→仅保存不拉起。2026-12-24 主人令页3 whisper 开关撤除后，本地识别
-#      启停退出设置=Linux 同款，voice.json 自启标志归脚本/手改）----
-function Apply-WhisperModel([string]$item) {
-    if ($item -eq "") { return }
-    $model = Resolve-ModelItem $item
-    if ($model -eq "" -or -not (Test-Path $model)) {
-        Set-Status "模型文件不存在：$model" $true
-        return
-    }
-    try {
-        Write-VoiceJson $model
-        if (Get-WhisperRunning) {
-            $null = Stop-WhisperServer
-            Start-WhisperServer $model
-            $ready = Wait-WhisperReady 25
-            Sync-WhisperCombos
-            Update-LocalStatus
-            if ($ready) {
-                Set-Status "识别模型已切换为 $([IO.Path]::GetFileName($model))（voice.json 已写，服务已重启就绪）" $false
-            } else {
-                Set-Status "已切换并拉起但服务未就绪（看 $Script:WhisperLog）" $true
-            }
-        } else {
-            Sync-WhisperCombos
-            Update-LocalStatus
-            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，下次拉起后生效）" $false
-        }
-    } catch {
-        Set-Status "切换失败: $($_.Exception.Message)" $true
-    }
-}
-$win.FindName("asrCombo").Add_SelectionChanged({
-    if ($Script:ComboSyncing) { return }
-    Apply-WhisperModel (Combo-SelectedItem $win.FindName("asrCombo"))
+$win.FindName("asrLocalTitle").Add_MouseLeftButtonUp({
+    # 折叠头点击开合；重刷只为箭头（运行态未变不会动开合=手动选择保持）
+    Set-AsrLocalRows (-not $Script:AsrLocalOpen)
+    Update-AsrLocalStatus
 })
 
 # ---- 「语音」页「上屏方式」卡开关（点选即写 input.conf「语音编辑窗」；win
@@ -2160,12 +2115,38 @@ $win.FindName("asrTimeoutInc").Add_Click({
 })
 
 # ---- 语音页 识别/整理 列表 勾入/移出/排序（改动即存；KeepSel 按 Tag 定位不丢）----
-$win.FindName("btnAsrAdd").Add_Click({
-    $nm = Get-SelTag $win.FindName("poolAsr")
+function Join-AsrPlatform([string]$nm) {
+    # 「云端模型」标题行「＋ 增加模型」弹菜单点选 → 勾入链（原候选池下拉+
+    # 「＋勾入」同款逻辑，2026-12-24 晚令换容器；SelAsr 存纯平台名不变）
     if ($nm -eq "") { return }
     [void]$Script:SelAsr.Add($nm)
     $Script:KeepSelAsr = $nm
     $null = Save-All "「$nm」已勾入云端识别链"
+}
+$win.FindName("btnAsrAddModel").Add_Click({
+    # 候选=清单中带识别模型、未勾入（Get-AsrCandidates 现取）；空候选=禁用项提示
+    $menu = New-Object System.Windows.Controls.ContextMenu
+    $cands = Get-AsrCandidates
+    if ($cands.Count -eq 0) {
+        $mi = New-Object System.Windows.Controls.MenuItem
+        $mi.Header = "无可增加——先在「模型配置」页为平台填「识别模型」"
+        $mi.IsEnabled = $false
+        [void]$menu.Items.Add($mi)
+    } else {
+        foreach ($cn in $cands) {
+            $p = Find-Platform $cn
+            $m = if ($p) { ([string]$p.asr_model).Trim() } else { "" }
+            $mi = New-Object System.Windows.Controls.MenuItem
+            $mi.Header = if ($m -ne "") { "$cn · $m" } else { $cn }
+            $mi.Tag = $cn
+            $mi.Add_Click({ Join-AsrPlatform ([string]$this.Tag) })
+            [void]$menu.Items.Add($mi)
+        }
+    }
+    $btn = $win.FindName("btnAsrAddModel")
+    $menu.PlacementTarget = $btn
+    $menu.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
+    $menu.IsOpen = $true
 })
 $win.FindName("btnAsrDel").Add_Click({
     $lstAsr = $win.FindName("lstAsr")
@@ -2747,7 +2728,6 @@ if (-not $AutoSaveTest) {
     Populate-Grid
     Rebuild-PlatformCards
     Sync-CloudUi
-    Sync-WhisperCombos
     Sync-VoiceEditorUi
     Sync-RerankEndpointUi
     Sync-AsrEndpointUi
@@ -2770,7 +2750,6 @@ if (-not $AutoSaveTest) {
     $win.Add_Loaded({
         Update-LocalStatus
         Update-AsrLocalStatus
-        Sync-WhisperCombos
         # 后台 pythonw 拉起受 Windows 前台锁：窗口会开在当前全屏应用后面
         # （2026-12-21 主人实机「点击出不来」的根因），Loaded 后短暂置顶
         # 抢前再归还，任务栏橙闪变成真到前台
@@ -2901,35 +2880,50 @@ if ($ProbeDlg) {
                ($null -ne $win.FindName("platformList")) -and
                ($null -ne $win.FindName("addBtn"))
         # 语音页（12-24 主人令）：编号撤除；识别/整理列表行「平台 · 模型」
-        # （Tag=平台名，与清单平台对得上）；本地端点组在位（端点框有值、超时为
-        # 数字、PID 只读；旧框内未运行提示项已撤=任何状态下选中项都不是提示项）
+        # （Tag=平台名，与清单平台对得上）；同日晚令卡片重构=卡题「语音识别」、
+        # 云端模型标题+「＋ 增加模型」钮在位、旧候选池/勾入钮/模型下拉/detail 撤除、
+        # 本地端点组（端点框有值、超时为数字、PID/本地模型只读）与折叠联动
         $okD = $okD -and ((($win.FindName("asrTitle").Text) +
                            ($win.FindName("cleanupTitle").Text) +
                            ($win.FindName("commitTitle").Text)) -notmatch "[①②③]")
+        $okD = $okD -and (($win.FindName("asrTitle").Text) -eq "语音识别")
         foreach ($lst in @($win.FindName("lstAsr"), $win.FindName("lstCleanup"))) {
             foreach ($it in $lst.Items) {
                 $okD = $okD -and ($null -ne (Find-Platform ([string]$it.Tag))) -and
                        (([string]$it.Content).StartsWith(([string]$it.Tag) + " · "))
             }
         }
+        $okD = $okD -and ($null -ne $win.FindName("btnAsrAddModel")) -and
+               ($null -eq $win.FindName("poolAsr")) -and
+               ($null -eq $win.FindName("btnAsrAdd")) -and
+               ($null -eq $win.FindName("asrLocalDetail")) -and
+               ($null -eq $win.FindName("asrCombo"))
         $okD = $okD -and ($null -ne $win.FindName("asrLocalTitle")) -and
-               ($null -ne $win.FindName("asrLocalDetail")) -and
+               ($null -ne $win.FindName("asrLocalRows")) -and
                ($null -ne $win.FindName("asrLocalUrl")) -and
+               ($null -ne $win.FindName("asrLocalModel")) -and
                ($null -ne $win.FindName("asrLocalPid")) -and
                ($null -ne $win.FindName("asrLocalTimeout")) -and
                ($null -ne $win.FindName("asrTimeoutDec")) -and
                ($null -ne $win.FindName("asrTimeoutInc")) -and
                ($win.FindName("asrLocalPid").IsReadOnly) -and
+               ($win.FindName("asrLocalModel").IsReadOnly) -and
                ((([string]$win.FindName("asrLocalUrl").Text)).Trim() -ne "") -and
                (([string]$win.FindName("asrLocalTimeout").Text) -match '^\d+$')
-        Sync-WhisperCombos
-        $sel = Combo-SelectedItem $win.FindName("asrCombo")
-        $okD = $okD -and ((-not ((Resolve-WhisperModel) -ne "")) -or
-               (($sel -ne "") -and (-not $sel.StartsWith("当前本地模型未运行"))))
         Update-AsrLocalStatus
         $asrT = [string]$win.FindName("asrLocalTitle").Text
-        $okD = $okD -and (($asrT -like "*运行中") -or ($asrT -like "*未运行") -or
-               ($asrT -like "*地址无效"))
+        $rowsV = [string]$win.FindName("asrLocalRows").Visibility
+        $okD = $okD -and ((($asrT -like "*运行中") -and ($rowsV -eq "Visible")) -or
+               ((($asrT -like "*未运行") -or ($asrT -like "*地址无效")) -and ($rowsV -eq "Collapsed")))
+        # 折叠头开合状态机：手动翻转后 Update 不回摆（运行态未变），箭头随开合刷新
+        $open0 = $Script:AsrLocalOpen
+        Set-AsrLocalRows (-not $open0)
+        $okD = $okD -and (([string]$win.FindName("asrLocalRows").Visibility) -ne $rowsV)
+        Update-AsrLocalStatus
+        $asrT2 = [string]$win.FindName("asrLocalTitle").Text
+        $okD = $okD -and ((($open0 -and $asrT2.StartsWith("▸")) -or
+                          ((-not $open0) -and $asrT2.StartsWith("▾"))))
+        Set-AsrLocalRows $open0
         # 卡编辑回写核（纯内存不碰盘）：播种行对象→建卡→改字段断言行对象回写+
         # 副题刷新+KEY 眼睛互切（保存去抖 timer 探针退出前掐掉=真清单零风险；
         # ProbeDlg 前段已 Load-All 真数据，断言对象取播种行的卡=末张）
@@ -2962,7 +2956,7 @@ if ($ProbeDlg) {
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }
-    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/行带模型/本地状态端点组）"; $win.Close(); exit 0 }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/行带模型/云端模型组/本地折叠端点组）"; $win.Close(); exit 0 }
     Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 

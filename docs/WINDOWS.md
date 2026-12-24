@@ -1059,6 +1059,44 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
   等价冗余，Linux 同款亦无；主人 12-24 问询后拍板撤，勿重提）。
   SelfTest/AutoSaveTest/ProbeDlg 全绿 + 截图目检（折叠/展开两态对齐 Linux），
   重新部署。
+- **2026-12-24 win 语音卡重构轮（主人令四点：删「本地识别暂不可用…」句/
+  本地模型按端口自行检测+移至端口下方+未运行默认折叠/卡题「语音识别·云端
+  识别为主，本地whisper备用」→「语音识别」+下方加「云端模型」标题与「本地
+  模型」同级/云端模型默认 MiMo Coding Plan+增加模型钮放标题行最右）**：
+  两拍板——①本地模型行=**只读自动检测**（旧下拉与「选择即存→重启
+  whisper」撤除，切模型回归手改 voice.json）；②增加模型钮=**弹候选菜单**
+  （候选池下拉与「＋勾入」撤除）。落地：卡题→「语音识别」；云端组标题行
+  Grid（「云端模型」14px SemiBold +「＋ 增加模型」钮右贴），钮点击=
+  ContextMenu 列 `Get-AsrCandidates`（清单中带识别模型、未勾入=原候选池
+  同口径，数据级函数放 Prune-Sel 后=SelfTest 可直测）点选 `Join-AsrPlatform`
+  勾入链（SelAsr 纯平台名机制零变化；行=「平台 · 模型」Tag=平台名不变），
+  空候选=禁用项「无可增加——先在「模型配置」页为平台填「识别模型」」；
+  列表 ▲▼/✕移出保留（移出挪右侧按钮列与 ▲▼ 同栏）；「云端识别链 = …」
+  状态行保留。**默认模型=链文件现势**（MiMo Coding Plan 已在链首=显示为
+  默认首项），代码不写死平台名。本地组：asrLocalTitle=折叠头（▾/▸ 前缀+
+  Cursor Hand+ToolTip，Add_MouseLeftButtonUp 开合）；`$Script:AsrLocalOpen/
+  AsrLocalStateKey` 状态机=run/stop/bad 翻转时重置手动开合应用缺省（运行中
+  展开、未运行/地址无效折叠），同一运行态内 5s 定时不覆盖手动选择；
+  asrLocalRows 容器（地址→本地模型→PID→超时+底注）随开合 Visible/Collapsed；
+  本地模型行 asrLocalModel 只读（`Get-WhisperStatus` 扩 model=按端口对号
+  进程命令行 -m/--model 捕获〔引号路径优先〕；运行中无本机进程=「无法自检
+  （非本机进程）」、本机进程无 -m=「无法自检」；未运行显 voice.json 现值=
+  下次拉起生效）；「本地识别暂不可用…」副句连 asrLocalDetail 控件撤除
+  （地址无效信息并进标题行红字）。**whisper 拉起族整撤**（Get-WhisperRunning/
+  Wait-WhisperReady/Stop/Start-WhisperServer + WhisperExe/WhisperLog 变量 +
+  Resolve-ModelItem + Sync-WhisperCombos + Apply-WhisperModel +
+  SelectionChanged=编辑器从此零 whisper 进程控制，拉起/自启归 voice.json
+  local_asr+脚本/IME，勿重提；Write-VoiceJson 保留=探针/手改口径）。
+  Sync-CloudUi 去识别侧池段（整理池原样）；Combo-SelectedItem 随撤。
+  探针：SelfTest +增加模型候选组（候选空→探针数组加 C 后唯一候选）；
+  ProbeDlg 语音段重写=卡题「语音识别」+增加模型钮在位+poolAsr/btnAsrAdd/
+  asrLocalDetail/asrCombo 四撤断言+asrLocalModel 只读+折叠联动（运行中=
+  Visible/未运行=Collapsed）+开合状态机（手动翻转 Update 不回摆、箭头随
+  开合）；PASS 文案同步。验证=pwsh 三探针全绿+PS5.1 ProbeDlg 过+语音页
+  PrintWindow 目检（卡题/云端标题+增加模型钮/MiMo·mimo-v2.5-asr 行/
+  本地「▸ :9081 · 未运行」默认折叠）+install-llm-config-tool.ps1 重新部署
+  SHA256 一致。失误自纠：XAML 首版把「✕ 移出」随候选池误删（AutoSaveTest
+  FindName null 抓住）→挪右侧按钮列恢复。
 - **2026-12-24 win 语音页本地端点轮（主人令「设置-语音／语音识别-本地模型
   参考 逐键重排设置，显示状态和本地端点，本地端点按逐键重排逻辑设置」）**：
   同步背景=win-main 11 提交未吸收而 master 先行完成同题 Linux 侧对齐轮
