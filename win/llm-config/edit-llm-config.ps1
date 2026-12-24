@@ -1917,7 +1917,7 @@ $PlatformCardXaml = @'
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
         <Button x:Name="bDel" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"
                 Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="删除平台（.bak 保留上一版）"/>
-        <Button x:Name="bTest" Content="?" FontSize="13" FontWeight="SemiBold"
+        <Button x:Name="bTest" Content="测" FontSize="12" FontWeight="SemiBold"
                 Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="测试整理口"/>
         <Button x:Name="bDown" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
                 Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="下移"/>
