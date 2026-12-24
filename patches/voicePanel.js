@@ -164,9 +164,11 @@ export class LingxiVoicePanel {
             c.set_y_align(Clutter.ActorAlign.CENTER);
             c.visible = false;
         }
-        // 卡片横向铺满面板（独占态宽胶囊里 label 居中的前置：_card 不吃满
-        // 富余，其内子 actor 的居中就无处施展）。
+        // 卡片横竖都吃满面板（独占态 label 水平/垂直居中的前置：_card 不吃
+        // 满富余，其内子 actor 的居中就无处施展——水平同款机制 12-24 实机
+        // 已验证生效）。
         this._card.set_x_expand(true);
+        this._card.set_y_expand(true);
         this._panel.add_child(this._mic);
         this._panel.add_child(this._recRow);
         this._panel.add_child(this._card);
@@ -362,12 +364,36 @@ export class LingxiVoicePanel {
         this._cardLabel.set_x_align(solo
             ? Clutter.ActorAlign.CENTER
             : Clutter.ActorAlign.START);
+        // 垂直同构（水平实机已验证的模式搬到 y 轴）：label 吃满 _card 主轴
+        // 富余后 CENTER 才有富余可居中（仅 align 无 expand 时 cell=自然高）。
+        this._cardLabel.set_y_expand(solo);
+        this._cardLabel.set_y_align(Clutter.ActorAlign.CENTER);
         try {
             this._cardLabel.clutter_text.set_alignment(
                 solo ? Pango.Alignment.CENTER : Pango.Alignment.LEFT);
         } catch (e) {
             // clutter_text 未就绪（构造早期）则略——下次状态切换再设
         }
+    }
+
+    /** 临时诊断（12-24 主人实机「识别中…垂直偏下」复核）：独占态布局动画
+     *  结束后把三层 actor 的 allocation 打进 journal（`journalctl -b -g
+     *  lingxi-capsule` 可取），实机数值定位后随修复确认摘除。 */
+    _diagLabelPos() {
+        if (this._destroyed)
+            return;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+            if (this._destroyed || this._state !== 'processing')
+                return GLib.SOURCE_REMOVE;
+            const p = this._panel.allocation, c = this._card.allocation,
+                  l = this._cardLabel.allocation;
+            log(`lingxi-capsule diag: panel y=${p.y1}..${p.y2} h=${p.y2 - p.y1}` +
+                ` | card y=${c.y1}..${c.y2} h=${c.y2 - c.y1}` +
+                ` | label y=${l.y1}..${l.y2} h=${l.y2 - l.y1}` +
+                ` | label中点=${((l.y1 + l.y2) / 2).toFixed(1)}` +
+                ` panel中点=${((p.y1 + p.y2) / 2).toFixed(1)}`);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // ---- 波形 ----
@@ -489,7 +515,7 @@ export class LingxiVoicePanel {
     _relayout() {
         if (this._destroyed || !this._panel.visible)
             return;
-        let w, h;
+        let w, h, diag = false;
         if (this._state === 'recording') {
             w = this._recW();
             h = H_CAPSULE;
@@ -512,6 +538,7 @@ export class LingxiVoicePanel {
                     ? this._holdW
                     : this._textW('识别中…') + 28;
                 h = H_CAPSULE;
+                diag = true;  // 临时：独占态布局后取实机 allocation 数值
             } else {
                 const chars = Array.from(this._target).length;
                 const textW = Math.max(
@@ -522,8 +549,11 @@ export class LingxiVoicePanel {
                 h = Math.max(H_CAPSULE, 38 + lines * 21);  // 上下 20+小字 18+行高 21
             }
         }
-        if (w === this._geo.w && h === this._geo.h)
+        if (w === this._geo.w && h === this._geo.h) {
+            if (diag)
+                this._diagLabelPos();  // 零跳变短路（独占态几何常与录音态同）也不漏诊断
             return;
+        }
         this._geo = {w, h};
         const m = Main.layoutManager.primaryMonitor;
         const x = m.x + Math.round((m.width - w) / 2);
@@ -531,6 +561,8 @@ export class LingxiVoicePanel {
         this._panel.ease({x, y, width: w, height: h,
                           duration: this._animMs(200),
                           mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        if (diag)
+            this._diagLabelPos();  // 临时：动画到位后打 allocation 进 journal
     }
 
     /** 首次显示：直接摆到录音态目标位置（不动画），随后淡入。 */
