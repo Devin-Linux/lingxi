@@ -13,9 +13,16 @@
 # 录音时屏幕底部中央显示球体+涟漪+双侧波形+实时转写面板；extension.js
 # 挂载为幂等迁移，stylesheet.css 标记段整体重写（保证样式更新可部署）。
 #
+# 设置直开（2026-12-24 主人明示「点击『中』直接出现灵犀设置」）: indicator.js
+# 点击接管——停用原 Clutter.ClickGesture（任何点击都开关菜单），改为左键单击
+# 顶栏「中」直接拉起 ~/.local/bin/lingxi-settings，其余按键开菜单；菜单原
+# 「Settings」（DBus Configure → fcitx5-configtool）改组为「灵犀输入法设置」+
+# 「fcitx5 设置」双项，fcitx5 原配置工具保留保底出口。未装设置界面时左键
+# 自动退回原 Configure 行为。卸载按锚点外科还原。
+#
 # 用法:
-#   scripts/apply-kimpanel-patch.sh          # 退役行带 + 装语音面板（幂等）并重载扩展
-#   scripts/apply-kimpanel-patch.sh --uninstall  # 两者全卸并重载
+#   scripts/apply-kimpanel-patch.sh          # 退役行带 + 装语音面板 + 设置直开（幂等）
+#   scripts/apply-kimpanel-patch.sh --uninstall  # 三者全卸并重载
 #
 # 注意: kimpanel 扩展若通过 GNOME Extensions 更新，改动会被覆盖，
 # 重跑本脚本即可。
@@ -352,14 +359,221 @@ PYEOF
     echo "voicePanel.js: 已移除"
 }
 
+# 设置直开（lingxi-settings-launch）: indicator.js 点击接管 + 菜单改组。
+# GNOME 50 的 PanelMenu.Button 用 Clutter.ClickGesture 把一切点击都变成
+# menu.toggle()（panelMenu.js _init 里 add_action），要左键直开设置必须先
+# set_enabled(false) 再自己接 button-press-event。按锚点先核后写，任一锚点
+# 不在即报错退出，不留坏中间态。未打过 = 幂等空操作（标记
+# lingxi-settings-launch）。
+ensure_settings_launch() {
+    python3 - "$TARGET/indicator.js" <<'PYEOF'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    src = f.read()
+if "lingxi-settings-launch" in src:
+    print("indicator.js: 设置直开补丁已在场（幂等跳过）")
+    raise SystemExit(0)
+
+anchors = [
+    # ① 导入 GLib（路径拼接/存在性）与 Util（带错误通知的拉起）
+    ("import * as Params from 'resource:///org/gnome/shell/misc/params.js';\n",
+     "import * as Params from 'resource:///org/gnome/shell/misc/params.js';\n"
+     "import GLib from 'gi://GLib';\n"
+     "import * as Util from 'resource:///org/gnome/shell/misc/util.js';\n"),
+    # ② 点击接管 + 菜单项改组（原「Settings」拆双项）
+    ("        this.kimpanel = params.kimpanel;\n"
+     "\n"
+     "        let settingMenu = new PopupMenu.PopupMenuItem(_(\"Settings\"));\n"
+     "        settingMenu.connect('activate',\n"
+     "                            () => this.kimpanel.emit('Configure'));\n",
+     "        this.kimpanel = params.kimpanel;\n"
+     "\n"
+     "        // ==== 灵犀设置直开（lingxi-settings-launch, apply-kimpanel-patch.sh）====\n"
+     "        // 原 Clutter.ClickGesture 把一切点击都变成开菜单，先停用，改为:\n"
+     "        // 左键单击「中」直接拉起 ~/.local/bin/lingxi-settings；\n"
+     "        // 其余按键开菜单（输入法切换/灵犀设置/fcitx5 设置/重载配置）。\n"
+     "        this._clickGesture.set_enabled(false);\n"
+     "        this._lingxiClickId = this.connect('button-press-event',\n"
+     "            (actor, event) => {\n"
+     "                const button = event.get_button();\n"
+     "                if (button === Clutter.BUTTON_PRIMARY) {\n"
+     "                    this._launchLingxiSettings();\n"
+     "                    return Clutter.EVENT_STOP;\n"
+     "                }\n"
+     "                this.menu.toggle();\n"
+     "                return Clutter.EVENT_STOP;\n"
+     "            });\n"
+     "\n"
+     "        let lingxiMenu = new PopupMenu.PopupMenuItem('灵犀输入法设置');\n"
+     "        lingxiMenu.connect('activate', () => this._launchLingxiSettings());\n"
+     "        let settingMenu = new PopupMenu.PopupMenuItem('fcitx5 设置');\n"
+     "        settingMenu.connect('activate',\n"
+     "                            () => this.kimpanel.emit('Configure'));\n"),
+    # ③ 菜单顺序: 灵犀设置在前，fcitx5 设置其次，重载配置殿后
+    ("        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());\n"
+     "        this.menu.addMenuItem(reloadMenu);\n"
+     "        this.menu.addMenuItem(settingMenu);\n",
+     "        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());\n"
+     "        this.menu.addMenuItem(lingxiMenu);\n"
+     "        this.menu.addMenuItem(settingMenu);\n"
+     "        this.menu.addMenuItem(reloadMenu);\n"),
+    # ④ 动态属性项（输入法切换）插到分隔符前——尾部菜单项 3→4，偏移同步改
+    ("                              this.menu.numMenuItems - 3);\n",
+     "                              this.menu.numMenuItems - 4);\n"),
+    # ⑤ 拉起方法 + destroy 清理点击连接
+    ("    destroy() {\n"
+     "        this.kimpanel = null;\n",
+     "    // ==== 灵犀设置直开（lingxi-settings-launch, apply-kimpanel-patch.sh）====\n"
+     "    // 拉起 ~/.local/bin/lingxi-settings；未装设置界面或拉起失败退回\n"
+     "    // 原行为（DBus Configure → fcitx5-configtool）。\n"
+     "    _launchLingxiSettings() {\n"
+     "        const path = GLib.build_filenamev([\n"
+     "            GLib.get_home_dir(), '.local', 'bin', 'lingxi-settings'\n"
+     "        ]);\n"
+     "        if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE)) {\n"
+     "            try {\n"
+     "                Util.spawn([path]);\n"
+     "                return;\n"
+     "            } catch (e) {\n"
+     "                logError(e, 'kimpanel: 拉起灵犀设置失败');\n"
+     "            }\n"
+     "        }\n"
+     "        if (this.kimpanel)\n"
+     "            this.kimpanel.emit('Configure');\n"
+     "    }\n"
+     "\n"
+     "    destroy() {\n"
+     "        if (this._lingxiClickId) {\n"
+     "            this.disconnect(this._lingxiClickId);\n"
+     "            this._lingxiClickId = 0;\n"
+     "        }\n"
+     "        this.kimpanel = null;\n"),
+]
+out = src
+for old, new in anchors:
+    if old not in out:
+        print(f"indicator.js: 未找到锚点（上游结构变了？）: {old[:40]!r}",
+              file=sys.stderr)
+        raise SystemExit(1)
+    out = out.replace(old, new, 1)
+
+# 先核后写: 标记与关键件齐备才落盘
+required = ("lingxi-settings-launch", "_launchLingxiSettings",
+            "lingxiMenu", "灵犀输入法设置", "'fcitx5 设置'")
+missing = [k for k in required if k not in out]
+if missing:
+    print(f"indicator.js: 补丁核验失败（缺 {missing}），不落盘", file=sys.stderr)
+    raise SystemExit(1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(out)
+print("indicator.js: 左键直开灵犀设置 + 菜单改组完成")
+PYEOF
+}
+
+# 卸载设置直开: 按安装锚点逐段外科还原为上游原状；未打过 = 空操作。
+remove_settings_launch() {
+    python3 - "$TARGET/indicator.js" <<'PYEOF'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    src = f.read()
+if "lingxi-settings-launch" not in src:
+    print("indicator.js: 设置直开补丁不在场（卸载空操作）")
+    raise SystemExit(0)
+
+reversals = [
+    ("import GLib from 'gi://GLib';\n"
+     "import * as Util from 'resource:///org/gnome/shell/misc/util.js';\n",
+     ""),
+    ("        // ==== 灵犀设置直开（lingxi-settings-launch, apply-kimpanel-patch.sh）====\n"
+     "        // 原 Clutter.ClickGesture 把一切点击都变成开菜单，先停用，改为:\n"
+     "        // 左键单击「中」直接拉起 ~/.local/bin/lingxi-settings；\n"
+     "        // 其余按键开菜单（输入法切换/灵犀设置/fcitx5 设置/重载配置）。\n"
+     "        this._clickGesture.set_enabled(false);\n"
+     "        this._lingxiClickId = this.connect('button-press-event',\n"
+     "            (actor, event) => {\n"
+     "                const button = event.get_button();\n"
+     "                if (button === Clutter.BUTTON_PRIMARY) {\n"
+     "                    this._launchLingxiSettings();\n"
+     "                    return Clutter.EVENT_STOP;\n"
+     "                }\n"
+     "                this.menu.toggle();\n"
+     "                return Clutter.EVENT_STOP;\n"
+     "            });\n"
+     "\n"
+     "        let lingxiMenu = new PopupMenu.PopupMenuItem('灵犀输入法设置');\n"
+     "        lingxiMenu.connect('activate', () => this._launchLingxiSettings());\n"
+     "        let settingMenu = new PopupMenu.PopupMenuItem('fcitx5 设置');\n",
+     "        let settingMenu = new PopupMenu.PopupMenuItem(_(\"Settings\"));\n"),
+    ("        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());\n"
+     "        this.menu.addMenuItem(lingxiMenu);\n"
+     "        this.menu.addMenuItem(settingMenu);\n"
+     "        this.menu.addMenuItem(reloadMenu);\n",
+     "        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());\n"
+     "        this.menu.addMenuItem(reloadMenu);\n"
+     "        this.menu.addMenuItem(settingMenu);\n"),
+    ("                              this.menu.numMenuItems - 4);\n",
+     "                              this.menu.numMenuItems - 3);\n"),
+    ("    // ==== 灵犀设置直开（lingxi-settings-launch, apply-kimpanel-patch.sh）====\n"
+     "    // 拉起 ~/.local/bin/lingxi-settings；未装设置界面或拉起失败退回\n"
+     "    // 原行为（DBus Configure → fcitx5-configtool）。\n"
+     "    _launchLingxiSettings() {\n"
+     "        const path = GLib.build_filenamev([\n"
+     "            GLib.get_home_dir(), '.local', 'bin', 'lingxi-settings'\n"
+     "        ]);\n"
+     "        if (GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE)) {\n"
+     "            try {\n"
+     "                Util.spawn([path]);\n"
+     "                return;\n"
+     "            } catch (e) {\n"
+     "                logError(e, 'kimpanel: 拉起灵犀设置失败');\n"
+     "            }\n"
+     "        }\n"
+     "        if (this.kimpanel)\n"
+     "            this.kimpanel.emit('Configure');\n"
+     "    }\n"
+     "\n"
+     "    destroy() {\n"
+     "        if (this._lingxiClickId) {\n"
+     "            this.disconnect(this._lingxiClickId);\n"
+     "            this._lingxiClickId = 0;\n"
+     "        }\n"
+     "        this.kimpanel = null;\n",
+     "    destroy() {\n"
+     "        this.kimpanel = null;\n"),
+]
+out = src
+for old, new in reversals:
+    if old not in out:
+        print(f"indicator.js: 还原锚点缺失（文件被外部改过？）: {old[:40]!r}",
+              file=sys.stderr)
+        raise SystemExit(1)
+    out = out.replace(old, new, 1)
+
+leftover = [k for k in ("lingxi-settings-launch", "_launchLingxiSettings",
+                        "lingxiMenu", "_lingxiClickId") if k in out]
+if leftover:
+    print(f"indicator.js: 还原未净（残留 {leftover}），不落盘", file=sys.stderr)
+    raise SystemExit(1)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(out)
+print("indicator.js: 设置直开补丁已还原为上游原状")
+PYEOF
+}
+
 if [ "${1:-}" = "--uninstall" ]; then
     retire_ai_band
     remove_voice_panel
+    remove_settings_launch
     echo "已卸载"
 else
     retire_ai_band
     ensure_voice_panel
-    echo "已安装（AI 行带退役 + 语音面板）"
+    ensure_settings_launch
+    echo "已安装（AI 行带退役 + 语音面板 + 设置直开）"
 fi
 
 # session-modes 与上述改动相互独立，两条路径（装/卸）之后都确保到位

@@ -93,7 +93,8 @@ bash scripts/install.sh
    `~/.local/lib/fcitx5/` + `~/.local/share/fcitx5/{addon,inputmethod}/`；
 3. 写 `~/.config/environment.d/90-input-method.conf`（GTK/Qt/XMODIFIERS 等）；
 4. 设 `gsettings org.gnome.desktop.interface gtk-im-module fcitx`；
-5. 跑 `scripts/apply-kimpanel-patch.sh`（装语音面板+剥行带补丁+session-modes，见 §6）；
+5. 跑 `scripts/apply-kimpanel-patch.sh`（装语音面板+剥行带补丁+顶栏「中」左键
+   直开灵犀设置+session-modes，见 §6）；
 6. `pkill -x lingxi-server` + D-Bus `Controller1.Restart` 重启 fcitx5
    （仅当要改 `DefaultIM`/profile 时不用 Restart，改走 §5 修复三步——
    Restart 退出时会把内存态写回 profile）。
@@ -213,7 +214,8 @@ Layout=
 > `SetInputMethodGroupInfo` 移除后它会把 DefaultIM 重置成 keyboard-us，
 > 再按上面三步把 DefaultIM 改回 lingxi 即可。灵犀不受 GNOME
 > 「设置→键盘→输入源」管理（那里只有 xkb/ibus 项），配置入口是顶栏
-> kimpanel 图标或 `fcitx5-configtool`。
+> kimpanel 图标：左键直开「灵犀输入法设置」，右键菜单里有「fcitx5 设置」
+> （= `fcitx5-configtool`）与「重载配置」。
 
 addon 注册（`~/.local/share/fcitx5/addon/lingxi.conf`）：
 
@@ -242,13 +244,13 @@ SocketPath=
 ServerCommand=
 ```
 
-## 6. kimpanel 扩展（语音面板/指示器）
+## 6. kimpanel 扩展（语音面板/指示器/设置直开）
 
 ```bash
 bash scripts/apply-kimpanel-patch.sh
 ```
 
-它做三件事：
+它做四件事：
 
 1. 装灵犀语音悬浮面板（`voicePanel.js` + 样式段 + `extension.js` 幂等挂载，
    `--uninstall` 全卸）；
@@ -264,6 +266,14 @@ bash scripts/apply-kimpanel-patch.sh
    可渲染，补丁整包退役）：历史安装过的机器按锚点**外科摘除**行带代码/样式
    （两代行带形态——A-标签识别代/尾缀识别代——都认），未装过=幂等空操作；
    `patches/kimpanel-ai-band.patch` 保留入库仅作历史档案，不再参与剥除。
+4. **设置直开**（2026-12-24，主人令「点击『中』直接出现灵犀设置」）：
+   `indicator.js` 停用 PanelMenu.Button 的 `Clutter.ClickGesture`（原机制任何
+   点击都开关菜单），改接 `button-press-event`——左键单击顶栏「中」直接拉起
+   `~/.local/bin/lingxi-settings`（未装设置界面或拉起失败自动退回原 DBus
+   `Configure` 行为），其余按键开菜单；菜单原「Settings」拆双项「灵犀输入法
+   设置」+「fcitx5 设置」（fcitx5-configtool 保底出口），动态输入法切换项的
+   插入偏移同步 3→4。按锚点先核后写、任一锚点缺失即报错不落盘；`--uninstall`
+   外科还原为上游原状。改动 JS 需**注销重登**生效（见下）。
 
 GNOME 50 **不能在会话内替换扩展 JS/metadata**；脚本会 disable/enable 触发一下，
 但真正生效要**注销重登**。重登后顶栏出现灵犀指示器（AI 行带已随 2026-11-28

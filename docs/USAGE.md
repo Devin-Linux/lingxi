@@ -443,8 +443,10 @@ pkill -x lingxi-server                  # 重启生效（下次输入自动拉�
 whisper 模型+浏览任意 ggml+本地识别开关；云端模型清单按平台一行：地址/key/extra
 共用、整理识别模型与超时分列，测试整理口/删除/调序）。改动即存、保存即生效：
 input.conf 键 server 300ms 热重载、addon 热键写后 D-Bus ReloadAddonConfig、两条
-云端链 server 每次调用现读。入口=应用网格（`org.lingxi.Settings`）/ fcitx5 配置
-工具「灵犀」页按钮 / 桌面快捷方式。逐文件口径不变（下表；设置写的就是它们）：
+云端链 server 每次调用现读。入口=顶栏「中」**左键直开**（右键菜单「灵犀输入法
+设置」同款；菜单另有「fcitx5 设置」=原 fcitx5-configtool 保底出口与「重载配置」）/
+应用网格（`org.lingxi.Settings`）/ fcitx5 配置工具「灵犀」页按钮 / 桌面快捷方式。
+逐文件口径不变（下表；设置写的就是它们）：
 
 | 配置 | 路径 | 内容 |
 |---|---|---|
