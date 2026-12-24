@@ -163,6 +163,9 @@ export class LingxiVoicePanel {
             c.set_y_align(Clutter.ActorAlign.CENTER);
             c.visible = false;
         }
+        // 卡片横向铺满面板（独占态宽胶囊里 label 居中的前置：_card 不吃满
+        // 富余，其内子 actor 的居中就无处施展）。
+        this._card.set_x_expand(true);
         this._panel.add_child(this._mic);
         this._panel.add_child(this._recRow);
         this._panel.add_child(this._card);
@@ -422,12 +425,16 @@ export class LingxiVoicePanel {
             ? `${this._shown}▌` : this._shown;
         this._text.visible =
             this._state === 'error' || this._shown.length > 0;  // 独占态见 _applySkin
-        // 独占态（宽胶囊里单字「识别中…」）水平居中；转写卡的小字回归左上
-        // （win 卡片同款）。宽保持录音态后居中不再由「宽=文字宽」天然成立。
-        this._cardLabel.set_x_align(
-            this._state === 'processing' && this._shown.length === 0
-                ? Clutter.ActorAlign.CENTER
-                : Clutter.ActorAlign.START);
+        // 独占态（宽胶囊里单行「识别中…」）水平居中；转写卡的小字回归左上
+        // （win 卡片同款）。宽保持录音态后居中不再由「宽=文字宽」天然成立；
+        // **x_align 必须配 x_expand**——Clutter BoxLayout 给非 expand 子
+        // actor 的 cell=自然宽，没有富余空间，只设 align 实机仍靠左（首版
+        // 只设 align 被主人复打回，12-24 二版补 expand）。
+        const solo = this._state === 'processing' && this._shown.length === 0;
+        this._cardLabel.set_x_expand(solo);
+        this._cardLabel.set_x_align(solo
+            ? Clutter.ActorAlign.CENTER
+            : Clutter.ActorAlign.START);
     }
 
     // ---- 几何与显隐 ----

@@ -145,7 +145,8 @@
   indicator.js 停 ClickGesture 接 button-press：左键单击顶栏「中」经 kimpanel
   TriggerProperty 触发该 action，右键菜单含「灵犀输入法设置」「fcitx5 设置」
   「重载配置」与「中/英切换」属性项；胶囊整理态无字独占时收成单行「识别
-  中…」居中（win 12-21 同款）；走 apply-kimpanel-patch.sh 幂等补丁（卸载按
+  中…」居中（win 12-21 同款；同日 A34 复拍板改保持录音态宽零跳变、文字
+  居中）；走 apply-kimpanel-patch.sh 幂等补丁（卸载按
   锚点外科还原；gjs 语法门+迁移/回环字节一致验证；改 JS 需注销重登，addon
   仅 fcitx5 重启）；详见 FEATURES §1/§4 A30 与 USAGE §7。同日追加**设置瘦身
   轮 A31**（主人逐条拍板）：逐键重排去控制台跳转+文案精简、语音页 whisper
