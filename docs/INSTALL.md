@@ -214,8 +214,9 @@ Layout=
 > `SetInputMethodGroupInfo` 移除后它会把 DefaultIM 重置成 keyboard-us，
 > 再按上面三步把 DefaultIM 改回 lingxi 即可。灵犀不受 GNOME
 > 「设置→键盘→输入源」管理（那里只有 xkb/ibus 项），配置入口是顶栏
-> kimpanel 图标：左键直开「灵犀输入法设置」，右键菜单里有「fcitx5 设置」
-> （= `fcitx5-configtool`）与「重载配置」。
+> kimpanel 图标右键菜单：「灵犀输入法设置」「fcitx5 设置」（=
+> `fcitx5-configtool`）「中/英切换」「重载配置」；左键单击图标=中英文
+> 模式切换。
 
 addon 注册（`~/.local/share/fcitx5/addon/lingxi.conf`）：
 
@@ -266,14 +267,18 @@ bash scripts/apply-kimpanel-patch.sh
    可渲染，补丁整包退役）：历史安装过的机器按锚点**外科摘除**行带代码/样式
    （两代行带形态——A-标签识别代/尾缀识别代——都认），未装过=幂等空操作；
    `patches/kimpanel-ai-band.patch` 保留入库仅作历史档案，不再参与剥除。
-4. **设置直开**（2026-12-24，主人令「点击『中』直接出现灵犀设置」）：
-   `indicator.js` 停用 PanelMenu.Button 的 `Clutter.ClickGesture`（原机制任何
-   点击都开关菜单），改接 `button-press-event`——左键单击顶栏「中」直接拉起
-   `~/.local/bin/lingxi-settings`（未装设置界面或拉起失败自动退回原 DBus
-   `Configure` 行为），其余按键开菜单；菜单原「Settings」拆双项「灵犀输入法
-   设置」+「fcitx5 设置」（fcitx5-configtool 保底出口），动态输入法切换项的
-   插入偏移同步 3→4。按锚点先核后写、任一锚点缺失即报错不落盘；`--uninstall`
-   外科还原为上游原状。改动 JS 需**注销重登**生效（见下）。
+4. **指示器定制 v2**（2026-12-24，主人两轮拍板：一代曾把左键=拉起设置，
+   旋即改「左键=中英切换，弹设置窗不合适」）：`indicator.js` 停用
+   PanelMenu.Button 的 `Clutter.ClickGesture`（原机制任何点击都开关菜单），
+   改接 `button-press-event`——**左键单击顶栏「中」=中英文模式切换**（经
+   kimpanel `TriggerProperty('/Fcitx/lingxi-toggle-cn-en')` 触发 addon 注册
+   的「中/英切换」action，与 Shift 点按同一翻转），其余按键开菜单；菜单原
+   「Settings」拆双项「灵犀输入法设置」（拉起 `lingxi-settings`，未装或
+   失败退回原 `Configure`）+「fcitx5 设置」（fcitx5-configtool 保底出口），
+   动态输入法切换项插入偏移同步 3→4。按锚点先核后写、任一锚点缺失即报错
+   不落盘；`--uninstall` 外科还原（v2/v1 双代都认）。改动 JS 需**注销重登**
+   生效（见下）；配套 addon action 见 `addon/lingxi-addon.cpp`（仅 fcitx5
+   重启，install.sh [3/5] 安装）。
 
 GNOME 50 **不能在会话内替换扩展 JS/metadata**；脚本会 disable/enable 触发一下，
 但真正生效要**注销重登**。重登后顶栏出现灵犀指示器（AI 行带已随 2026-11-28

@@ -139,13 +139,15 @@
   跳转、:9081 开关转发官方脚本；入口=应用网格+fcitx5 配置工具 ExternalOption
   按钮（addon OpenSettings 选项）+桌面快捷方式换装（原「灵犀云端模型配置」
   .bak 留档）；C1 专项改备份→恢复主人 addon conf（界面落地后 conf 是主人会
-  改的文件）；同日追加 kimpanel **设置直开**（主人令「点击『中』直接出现
-  灵犀设置」）：indicator.js 停用 Clutter.ClickGesture 改接 button-press——
-  左键单击顶栏「中」直接拉起 `lingxi-settings`，菜单原「Settings」拆双项
-  「灵犀输入法设置」+「fcitx5 设置」（原 fcitx5-configtool 保底出口），
-  走 apply-kimpanel-patch.sh 幂等补丁（卸载按锚点外科还原；gjs 语法门 +
-  卸载→重装回环字节一致验证；改 JS 需注销重登）；详见 FEATURES §1「配置
-  界面」行与 USAGE §7。
+  改的文件）；同日追加 kimpanel **指示器定制 v2 + 胶囊独占态居中**（主人两
+  轮拍板：一代曾把左键=拉起设置，旋即改拍板「左键=中英切换」）——addon 注册
+  「中/英切换」action（lingxi-toggle-cn-en，与 Shift 点按共用 toggleCnEn），
+  indicator.js 停 ClickGesture 接 button-press：左键单击顶栏「中」经 kimpanel
+  TriggerProperty 触发该 action，右键菜单含「灵犀输入法设置」「fcitx5 设置」
+  「重载配置」与「中/英切换」属性项；胶囊整理态无字独占时收成单行「识别
+  中…」居中（win 12-21 同款）；走 apply-kimpanel-patch.sh 幂等补丁（卸载按
+  锚点外科还原；gjs 语法门+迁移/回环字节一致验证；改 JS 需注销重登，addon
+  仅 fcitx5 重启）；详见 FEATURES §1/§4 A30 与 USAGE §7。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
   input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮

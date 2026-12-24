@@ -9,7 +9,9 @@
 //               + Esc 取消提示（果冻形全圆端；win 12-21 同款：计时只显
 //               已讲，/上限与本地/云端标签已撤）
 //   processing  纯文字卡：「识别中…」小字 + 转写大字折行 ≤3 行（打字机
-//               逐字浮现；12-05 恒高单行拍板本轮撤除——与 win 卡片对齐）
+//               逐字浮现；12-05 恒高单行拍板本轮撤除——与 win 卡片对齐）；
+//               尚无转写字的独占态=胶囊收成单行、「识别中…」上下左右居中
+//               （2026-12-24 主人实机，win 12-21 同款）
 //   final       即收（win「上屏完成即收窗、无 ✓ 残留」同款：上屏文本
 //               本身即确认；done 态已撤）
 //   error       ✗ + 失败原因红字卡，2s 后收起（win 同款）
@@ -146,8 +148,10 @@ export class LingxiVoicePanel {
         this._card.add_child(this._cardLabel);
         this._card.add_child(this._text);
 
-        for (const c of [this._listen, this._timer, this._hint, this._badge])
+        for (const c of [this._listen, this._timer, this._hint, this._badge,
+                         this._cardLabel])
             c.set_y_align(Clutter.ActorAlign.CENTER);  // 见上：小字防偏高
+        // _cardLabel 另服务「识别中」独占态（46 胶囊里单行居中，见 _relayout）
         for (const c of [this._mic, this._recRow, this._card]) {
             c.set_y_align(Clutter.ActorAlign.CENTER);
             c.visible = false;
@@ -310,6 +314,11 @@ export class LingxiVoicePanel {
         this._badge.visible = rec && !!this._editMode;
         this._card.visible = !rec;  // processing / error
         this._cardLabel.visible = this._state === 'processing';
+        // 「识别中」独占态（2026-12-24 主人实机「文字上下左右居中」；win 12-21
+        // 「识别中独占态居中」同款）：尚无转写字时空 _text 仍占一行（卡最小宽
+        // 200 兜底），把「识别中…」顶在左上——无字即藏，首字打出再显（_render）。
+        this._text.visible =
+            this._state === 'error' || this._shown.length > 0;
         // 折行只在整理卡开启（错误卡单行，win 同款）
         this._text.clutter_text.line_wrap = this._state === 'processing';
         this._text.style_class = isError
@@ -380,6 +389,8 @@ export class LingxiVoicePanel {
                 this._shown =
                     target.slice(0, Math.min(cur.length + 1, target.length)).join('');
                 this._render();
+                if (this._shown.length === 1)
+                    this._relayout();  // 独占态结束：几何从单行展开成转写卡
                 if (this._shown === this._target) {
                     this._typeTimer = 0;
                     return GLib.SOURCE_REMOVE;
@@ -394,6 +405,8 @@ export class LingxiVoicePanel {
     _render(cursor = true) {
         this._text.text = this._shown.length > 0 && cursor
             ? `${this._shown}▌` : this._shown;
+        this._text.visible =
+            this._state === 'error' || this._shown.length > 0;  // 独占态见 _applySkin
     }
 
     // ---- 几何与显隐 ----
@@ -447,6 +460,11 @@ export class LingxiVoicePanel {
                 this._text.set_width(-1);
                 w = Math.max(this._textW(this._target) + 28 + 12, 120);
                 h = 42;
+            } else if (this._shown.length === 0) {
+                // 「识别中」独占态：胶囊收成单行（标签估宽+卡内边距 28），
+                // 底边中点定位+label 垂直居中=上下左右居中（win 独占态同款）。
+                w = this._textW('识别中…') + 28;
+                h = H_CAPSULE;
             } else {
                 const chars = Array.from(this._target).length;
                 const textW = Math.max(

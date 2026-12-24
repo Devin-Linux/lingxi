@@ -36,6 +36,7 @@
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx-utils/standardpaths.h>
+#include <fcitx/action.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/candidatelist.h>
@@ -45,6 +46,7 @@
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
+#include <fcitx/statusarea.h>
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
 
@@ -433,6 +435,18 @@ public:
                 if (commit_ic_ == icev.inputContext()) commit_ic_ = nullptr;
             });
         loadConfigFromDisk(); // P3-C1: 启动期应用官方 conf（见下）
+
+        // 顶栏「中」左键直触的中英切换（2026-12-24 主人拍板「左键=中英切换」）：
+        // kimpanel 属性流会把 StatusGroup::InputMethod 组的 action 一并发进
+        // 面板（菜单多出可点的「中/英切换」项），TriggerProperty("/Fcitx/<名>")
+        // 即 lookupAction 触发——见 fcitx5 kimpanel 模块同名处理路径。翻转
+        // 逻辑与 Shift 点按共用 toggleCnEn。
+        toggleCnEnAction_.setShortText("中/英切换");
+        toggleCnEnAction_.setLongText("切换中文/英文输入模式");
+        toggleCnEnAction_.connect<SimpleAction::Activated>(
+            [this](InputContext *ic) { toggleCnEn(ic); });
+        toggleCnEnAction_.registerAction("lingxi-toggle-cn-en",
+                                         &instance_->userInterfaceManager());
     }
 
     ~LingxiEngine() override = default;
@@ -441,6 +455,35 @@ public:
     void reset(const InputMethodEntry &entry, InputContextEvent &event) override;
     std::string subModeLabelImpl(const InputMethodEntry &entry,
                                  InputContext &inputContext) override;
+
+    // StatusGroup::InputMethod 组专属于引擎（框架在 activate 前自动清空）：
+    // 每个 IC 激活时挂载一次，kimpanel 属性流才会带上「中/英切换」。
+    void activate(const InputMethodEntry &entry,
+                  InputContextEvent &event) override {
+        event.inputContext()->statusArea().addAction(StatusGroup::InputMethod,
+                                                     &toggleCnEnAction_);
+        InputMethodEngineV2::activate(entry, event);
+    }
+
+    /// 中英翻转（Shift 点按与顶栏 action 两路共用）：中→英先把当前组合按
+    /// 默认候选上屏（否则切英文后字母直接放行，组合态/preedit 悬挂）、收
+    /// 标点/联想悬挂面板；voice 态不动（顶栏显示「语」时不抢）。
+    void toggleCnEn(InputContext *ic) {
+        if (!ic) return;
+        auto *state = ic->propertyFor(&factory_);
+        if (state->voice) return;
+        if (!state->english && !state->buffer.empty()) {
+            commitComposition(ic);
+        }
+        state->english = !state->english;
+        if (state->english && state->punc_panel) {
+            closePuncPanel(ic);  // 切英文态收起标点面板，不留悬挂面板
+        }
+        if (state->english && state->assoc_panel) {
+            closeAssocPanel(ic);  // 切英文态收起联想窗，同上
+        }
+        ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+    }
 
     // P3-C1: 启动期自读官方配置文件——punctuation 模块同款范式。
     // 实测（P3-PROGRESS 调试纪要）: fcitx5 5.1.19 不在 addon 加载期推送 setConfig
@@ -575,6 +618,9 @@ private:
     bool voice_panel_ = false;
     /// 取证面包屑去重（连续相同行不重复写，见 voiceTrace）。
     std::string voice_trace_last_;
+    /// 顶栏「中」左键直触的中英切换 action（kimpanel 属性/TriggerProperty
+    /// 远程触发；右键菜单也会出现可点的「中/英切换」项）。见构造函数。
+    SimpleAction toggleCnEnAction_;
 
     // ---- §3.4 部署健壮性: server 握手/词典健康探测 ----
     /// 首次查询后（first=true）与候选连续 kHealthEmptyStreak 次为空时
@@ -1865,19 +1911,7 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
         if (event.isRelease()) {
             if (state->shiftArmed) {
                 state->shiftArmed = false;
-                // 中→英前把当前组合按默认候选上屏：否则切到英文态后
-                // 字母直接放行，组合态/preedit 会一直悬挂。
-                if (!state->english && !state->buffer.empty()) {
-                    commitComposition(ic);
-                }
-                state->english = !state->english;
-                if (state->english && state->punc_panel) {
-                    closePuncPanel(ic); // 切英文态收起标点面板，不留悬挂面板
-                }
-                if (state->english && state->assoc_panel) {
-                    closeAssocPanel(ic); // 切英文态收起联想窗，同上
-                }
-                ic->updateUserInterface(UserInterfaceComponent::StatusArea);
+                toggleCnEn(ic);  // 与顶栏「中/英」action 同一实现
             }
         } else if (!(key.states() & KeyState::Repeat)) {
             state->shiftArmed = true;
