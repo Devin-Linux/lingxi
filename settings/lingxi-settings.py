@@ -23,7 +23,9 @@
   「＋ 增加模型」钮在「语音识别 · 云端模型」标题行右（点弹 ChainAddDialog
   勾选窗，候选=清单里带识别模型未入链的平台，链存引用改名不掉链）；「启用
   本地识别」裸开关在「语音识别 · 本地模型」标题行右（副题语义归状态行动态
-  文案）。整理链（语音输入整理）仍组内下拉+勾入条（主人令未及，不动）；
+  文案）；状态行=ExpanderRow（同日主人令「未运行时默认折叠」：地址/模型/
+  PID/超时收子行，运行中默认展开/未运行·未安装默认折叠，状态翻转才置默认
+  不压手动开合）。整理链（语音输入整理）仍组内下拉+勾入条（主人令未及，不动）；
   「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
 - 颜色交给系统主题（Yaru 深/浅随系统），不写自定义深色卡片——「按此系统 UI 设置」。
 
@@ -613,8 +615,9 @@ class SettingsWindow(Adw.ApplicationWindow):
         g_cloud.set_header_suffix(asr_add)
 
         # 本地模型组（12-24 主人令「参考逐键重排设置，显示状态和本地端点，
-        # 本地端点按逐键重排逻辑设置」+ 单框拍板）：状态行 + 地址/模型
-        # （自动识别）/PID（自动识别）/超时，与逐键重排页「本地端点」组同构。
+        # 本地端点按逐键重排逻辑设置」+ 单框拍板）：状态行（ExpanderRow，未
+        # 运行默认折叠）+ 地址/模型（自动识别）/PID（自动识别）/超时四子行，
+        # 与逐键重排页「本地端点」组同构。
         # 启停归 start-whisper-server.sh（桌面「灵犀语音LLM」），设置界面不夺
         # 权；现役模型读进程 -m（whisper-server 无 /v1/models），配置模型手填
         # 位 = voice.json（界面无入口，对位逐键重排「手填模型改 conf 文件」红线）。
@@ -628,31 +631,34 @@ class SettingsWindow(Adw.ApplicationWindow):
             "启用本地识别（关 = 转写直走云端识别链，不用停本地服务）")
         self.local_asr_switch.connect("notify::active", self._on_input_switch, "语音本地识别")
         g_local.set_header_suffix(self.local_asr_switch)
-        self.asr_status = Adw.ActionRow(title="本地模型 :9081", subtitle="探测中…")
+        # 状态行 = ExpanderRow（12-24 主人令「本地模型未运行时默认折叠」）：
+        # 标题行=本地模型 :PORT + 副行状态文案，折叠只露这一行+组头开关；地址/
+        # 模型/PID/超时四行收进子行（超时说明改挂 SpinRow 副题，组底注撤）。
+        # 默认开合=运行中展开、未运行/未安装折叠，状态翻转才置默认（5s 探测
+        # 不压用户手动开合，见 _status_apply）。与 A34 已撤的「云端/本地
+        # ExpanderRow 子层级」不同层级——云端/本地仍是两独立组框。
+        self.asr_status = Adw.ExpanderRow(title="本地模型 :9081", subtitle="探测中…")
         g_local.add(self.asr_status)
         self.asr_endpoint = Adw.EntryRow(title="地址（含端口）")
         self.asr_endpoint.connect("changed", self._on_local_asr)
-        g_local.add(self.asr_endpoint)
+        self.asr_status.add_row(self.asr_endpoint)
         self.asr_model = Adw.ActionRow(title="模型（自动识别）")
         self.asr_model_val = Gtk.Label(label="探测中…", xalign=0,
                                        ellipsize=Pango.EllipsizeMode.END)
         self.asr_model_val.add_css_class("dim-label")
         self.asr_model.add_suffix(self.asr_model_val)
-        g_local.add(self.asr_model)
+        self.asr_status.add_row(self.asr_model)
         self.asr_pid = Adw.ActionRow(title="PID（自动识别）")
         self.asr_pid_val = Gtk.Label(label="探测中…", xalign=0,
                                      ellipsize=Pango.EllipsizeMode.END)
         self.asr_pid_val.add_css_class("dim-label")
         self.asr_pid.add_suffix(self.asr_pid_val)
-        g_local.add(self.asr_pid)
+        self.asr_status.add_row(self.asr_pid)
         self.asr_timeout = Adw.SpinRow.new_with_range(0, 120000, 500)
         self.asr_timeout.set_title("超时（毫秒）")
+        self.asr_timeout.set_subtitle("0 = 服务端默认（25000 毫秒）")
         self.asr_timeout.connect("changed", self._on_local_asr)
-        g_local.add(self.asr_timeout)
-        asr_note = Gtk.Label(xalign=0, wrap=True)
-        asr_note.add_css_class("dim-label")
-        asr_note.set_text("超时 0 = 服务端默认（25000 毫秒）。")
-        g_local.add(asr_note)  # 非行部件落组底（Adw 组的行箱之下，重排页同款）
+        self.asr_status.add_row(self.asr_timeout)
 
         g3 = Adw.PreferencesGroup(title="语音输入整理")
         self.chain_llm = ChainList(self, "llm")
@@ -1062,6 +1068,13 @@ class SettingsWindow(Adw.ApplicationWindow):
                            lxconf.pid_status_text(llama, "llama-server"), dim=True)
         # ---- 语音页「语音识别 · 本地模型」组（12-24 对齐逐键重排轮）----
         port = whisper.get("port") or 9081
+        # 折叠默认态（12-24 主人令「未运行时默认折叠」）：仅状态翻转时置默认
+        # ——运行中展开、未运行/未安装折叠；用户手动开合不被 5s 探测压回
+        # （_set_auto_val「值不变不重写」同口径）。
+        run = bool(whisper["running"])
+        if run != getattr(self, "_asr_run_prev", None):
+            self._asr_run_prev = run
+            self.asr_status.set_expanded(run)
         if whisper["running"]:
             self.asr_status.set_title(f"本地模型 :{port} · 运行中")
             if self.local_asr_switch.get_active():
@@ -1086,7 +1099,12 @@ class SettingsWindow(Adw.ApplicationWindow):
 
 class SettingsApp(Adw.Application):
     def __init__(self, headless: bool = False):
-        super().__init__(application_id=APP_ID)
+        # NON_UNIQUE：--dump/无头探针不与主人桌面正开着的设置窗抢 GApplication
+        # 单例——单例握手会让无头实例 run() 直接返回、activate 不触发=全静默
+        # （12-24 实踩）；GUI 模式仍走默认单例。
+        super().__init__(application_id=APP_ID,
+                         flags=Gio.ApplicationFlags.NON_UNIQUE if headless
+                         else Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.headless = headless
         self.win: SettingsWindow | None = None
         self.connect("activate", self.on_activate)
