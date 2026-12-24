@@ -198,8 +198,11 @@ class PlatformRow(Adw.ExpanderRow):
                                   lambda _b: self.win.move_platform(self, -1)))
         self.add_suffix(_icon_btn("go-down-symbolic", "下移",
                                   lambda _b: self.win.move_platform(self, +1)))
-        self.add_suffix(_icon_btn("network-wired-symbolic", "连接检测",
-                                  lambda _b: self.win.test_platform(self)))
+        test_btn = Gtk.Button(label="连接检测")  # 文字按钮，宽度随文字自适应
+        test_btn.add_css_class("flat")
+        test_btn.set_valign(Gtk.Align.CENTER)
+        test_btn.connect("clicked", lambda _b: self.win.test_platform(self))
+        self.add_suffix(test_btn)
         self.add_suffix(_icon_btn("user-trash-symbolic", "删除平台",
                                   lambda _b: self.win.delete_platform(self)))
         self.update_subtitle()
