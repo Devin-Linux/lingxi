@@ -68,11 +68,12 @@ LINGXI_VOICE_PANEL 注入覆盖〕；同日修复轮 +1=Ready 无人取件限期
 + voice_confirm/poll-target 协议解析
 〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
 复跑即绿=已知噪声）/
-win-gnu 208（2026-12-24 直投缺省轮实跑全绿：core 80 + M1 1 + server lib 122
-〔12-22 吸收轮口径 +3=A28/A29 win 可见新增：Confirming/voice_confirm/静音停
-conf 档位/poll panel 标志〕+ bin 4 + ipc 1；win/tsf/lxjson 旧版移植对新
-协议字段按「未知键跳过」兼容，无需随动；**win 侧本轮未复跑，A32 同族撤除后
-实数待下轮 win 侧核对**；前端 test_logic **334**〔314 +
+win-gnu 200（2026-12-24 合并本地端点对齐轮 win 侧实跑全绿：core 77 + M1 1 +
+server lib 117 + bin 4 + ipc 1；208=直投缺省轮旧数，其中 A32 同族撤除
+-11〔邻接对族〕+ master 7db8170 新增 +3〔「语音本地超时毫秒」键解析/端点
+取值 conf>快照/本地超时掐慢 ASR〕=200，与 Linux 225→217 的 -8+3 分布同构，
+**「待 win 侧核对」注记就此校准**；win/tsf/lxjson 旧版移植对新协议字段按
+「未知键跳过」兼容，无需随动；前端 test_logic **334**〔314 +
 本轮 +20=缺省直投全链路/直注失败编辑窗兜底/在屏互斥 peek 解耦/loader 合同；
 undo 系 4 例既有失败 stash 对照在案，Linux 无
 PIME 框架件不复跑，以 win 侧实跑落档〕）/

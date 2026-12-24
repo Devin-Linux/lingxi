@@ -1059,3 +1059,42 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
   等价冗余，Linux 同款亦无；主人 12-24 问询后拍板撤，勿重提）。
   SelfTest/AutoSaveTest/ProbeDlg 全绿 + 截图目检（折叠/展开两态对齐 Linux），
   重新部署。
+- **2026-12-24 win 语音页本地端点轮（主人令「设置-语音／语音识别-本地模型
+  参考 逐键重排设置，显示状态和本地端点，本地端点按逐键重排逻辑设置」）**：
+  同步背景=win-main 11 提交未吸收而 master 先行完成同题 Linux 侧对齐轮
+  7db8170（本地组七行+「语音本地端点」修为转写臂每轮现读+新 conf 键
+  「语音本地超时毫秒」），主人令「同步下仓库，然后开工」——本地合并
+  origin/master（cef29e4；冲突仅两处文档：FEATURES 配置界面行两列各取所长、
+  docs/README 快照两序追加+基线取 217 实测版；编辑器 master 未碰零冲突），
+  win 侧在其上做编辑器形态：语音识别卡云端行下加分隔线+**状态行**
+  「本地模型 :9081 · 运行中/未运行」（红绿，页1 同一 5s 定时探测旁挂
+  Update-AsrLocalStatus）+副行（未运行=「本地识别暂不可用（转写走云端识别
+  链），云端链不受影响」）+**地址（含端口）/超时（毫秒）**可编辑+
+  **PID（自动识别）**只读。写 input.conf「语音本地端点/语音本地超时毫秒」
+  600ms 去抖，**两键各自与 conf 现值不同才落键**（免得只改地址冒超时键、
+  反之亦然=Linux _write_local_asr 同纪律）；端点 conf 无值框显缺省不回写、
+  清空=写空值=回落缺省（隔离实例实证）；超时 0=显式服务端默认 25000 档、
+  无效输入回弹上一值（Linux SpinRow 同语义，0-120000）；**server 转写臂每轮
+  现读=保存即生效不须重启**——原计划的「保存后自动重启 lingxi-server」随
+  master 热读修复整个不需要（拍板② 的重编部署照做、自动重启半砍掉）。PID
+  四态文案=本机 whisper-server（CIM 命令行 --port 对号；无 --port=whisper.cpp
+  缺省 8080 对不上号=宁空勿错，Linux whisper_status 同款）/ 无本机进程而端口
+  在听=监听者名·疑似隧道远端 / 监听进程未知 / 未运行（pid_status_text 四态
+  同款）。**下拉旧「当前本地模型未运行（已配置 …）」提示项撤除**（Sync-
+  WhisperCombos 去 -NotRunningHint 分支）：未运行由状态行表达、已配置模型由
+  选中项直接显示（12-22 未运行提示令+12-24 模型可见令两全，形态换页1 同款；
+  选择即存行为不变）。**Read/Write-VoiceEditorConf 泛化**为 Read/Write-
+  InputKey（input.conf 单键读写：首个非空值生效=server scan_local_asr 口径、
+  -LastWins=后行覆盖口径、别名原位替换收敛中文键、BOM/CRLF/其余行保留、
+  缺文件建新带头；VoiceEditor 委托同件且 SelfTest 旧断言全绿=等价证明，
+  单一实现防漂移）。探针：SelfTest +input.conf 单键读写组、ProbeDlg +语音页
+  本地状态/端点组（控件在位/PID 只读/端点框非空/超时数字/状态行三态/选中项
+  非提示项）、AutoSaveTest 不动；pwsh 三探针全绿 + PS5.1 ProbeDlg 双宿主过。
+  验证：cargo test win-gnu 实测 200 全绿（core 77+M1 1+server lib 117+bin 4+
+  ipc 1；A32 同族撤除 -8 与 Linux 225→217 同构，速查 208「待 win 侧核对」
+  注记就此校准）+ release 构建 + 隔离实例实证 conf>env（conf 端点=19081 压过
+  env 29081 进启动日志、conf 空值回落 29081）+ 部署件 SHA256 与构建件一致 +
+  语音页 LINGXI_CONFIG_TAB=2 PrintWindow 目检（分隔线/状态行/地址/PID/超时
+  三行版式对齐页1）。部署：server 照定式（备份 .bak-20261224-voice→taskkill
+  →拷贝→restart-ime；在役中断一次=拍板② 承诺范围；热读落地后今后改端点
+  零中断）+ 编辑器重新拷贝部署。

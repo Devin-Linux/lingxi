@@ -29,11 +29,15 @@
 #     现读服务链：整理序→cloud-llm.conf（模型/超时取整理列，extra 随行）、
 #     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
 #     旧格式清单自动从两链重建+同名合并（行为零变化）。
-#   语音页「语音识别」卡「本地模型」下拉 = voice.json（env > voice.json > 默认，
-#     与 Linux 同款）；选择即存：服务运行中→重启生效；未运行→仅保存（不拉起）；
-#     服务未运行时框内显示「当前本地模型未运行（已配置 模型名）」提示
-#     （2026-12-22 主人令；12-24 主人令补内嵌模型名=未运行也见配置）。
-#     〔2026-12-24 主人令：页3「语音识别」下拉与「浏览…」随本地模型卡撤除，
+#   语音页「语音识别」卡 本地模型组（2026-12-24 主人令「参考逐键重排设置，
+#     显示状态和本地端点」对齐 Linux 语音页同轮定案）：状态行（「:9081 ·
+#     运行中/未运行」，随页1 同一 5s 探测）+ 本地模型下拉（voice.json，选择
+#     即存；服务运行中→重启就绪，未运行→仅保存不拉起；旧「当前本地模型未运行」
+#     框内提示项撤除=未运行由状态行表达）+ 地址（含端口）可编辑 + PID 只读
+#     自动识别 + 超时（毫秒）可编辑——input.conf「语音本地端点/语音本地超时
+#     毫秒」两键，server 转写臂每轮现读=保存即生效不须重启（master 7db8170
+#     顺带修：端点此前只在启动期读一次）。
+#     〔同日更早主人令：页3「语音识别」下拉与「浏览…」随本地模型卡撤除，
 #     whisper 模型选择收敛语音页「语音识别」卡一处。〕
 #   逐键级仅本地可行（2026-11-22 实测定案）不变；端点可配、模型自动识别（Linux
 #     同款 local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、
@@ -438,41 +442,48 @@ function Write-VoiceJsonFlag([bool]$on) {
     [System.IO.File]::WriteAllText($Script:VoiceJsonPath, $json, $utf8NoBomEnc)
 }
 
-# ---- input.conf「语音编辑窗」（「语音」页「上屏方式」卡开关，2026-12-24）----
-function Read-VoiceEditorConf {
-    # 缺省关=直接上屏（2026-12-24 主人拍板缺省反转；编辑窗确认制转可选）。
-    # 中文键与 voice_editor 别名同键；同键多行=后行覆盖（server 同语义）；
-    # 注释行不生效；文件缺失/无该键=False。
-    if (-not (Test-Path $Script:InputConfPath)) { return $false }
-    $val = $null
+# ---- input.conf 单键读写泛化（2026-12-24 语音本地端点轮；「语音编辑窗」
+#      用例委托同件=单一实现防漂移；Linux lxconf read/set_input_key 同语义）----
+function Read-InputKey {
+    param([string[]]$Keys, [switch]$LastWins)
+    # 单键读：空行/注释行跳过；键名不分大小写（中文键全等、ASCII 别名忽略
+    # 大小写=server eq_ignore_ascii_case）；缺省=首个非空值生效（server
+    # scan_local_asr 口径——空值命中不定档继续扫）；-LastWins=末个命中生效
+    # （「语音编辑窗」后行覆盖口径，server 同语义）；文件缺失/无命中 = ""
+    if (-not (Test-Path $Script:InputConfPath)) { return "" }
+    $keysL = @($Keys | ForEach-Object { "$_".ToLowerInvariant() })
+    $val = ""
     foreach ($raw in [System.IO.File]::ReadAllLines($Script:InputConfPath)) {
         $line = $raw.Trim()
         if ($line -eq "" -or $line.StartsWith("#") -or $line.StartsWith(";")) { continue }
         $eq = $line.IndexOf("=")
         if ($eq -lt 1) { continue }
-        $k = $line.Substring(0, $eq).Trim().ToLower()
-        if (@("语音编辑窗", "voice_editor") -contains $k) {
-            $v = $line.Substring($eq + 1).Trim().ToLower()
-            $val = (@("1", "true", "on", "开") -contains $v)
+        $k = $line.Substring(0, $eq).Trim().ToLowerInvariant()
+        if ($keysL -contains $k) {
+            $v = $line.Substring($eq + 1).Trim()
+            if ($LastWins) { $val = $v }
+            elseif ($v -ne "") { return $v }
         }
     }
-    if ($null -eq $val) { return $false }
     return $val
 }
 
-function Write-VoiceEditorConf([bool]$on) {
-    # 只动「语音编辑窗」行：首行命中=原位替换，其余同键命中行丢弃（防
-    # 后行覆盖回写值）；无该行则文末追加（带注释行）。其余行、BOM、换行
-    # 风格原样保留。保存即生效：win 前端每语音会话现读、server 热重载。
+function Write-InputKey {
+    param([string]$Key, [string[]]$Aliases, [string]$Comment, [string]$Value,
+          [string[]]$NewFileLines)
+    # 只动 $Key 行（中文键与各别名同键）：首行命中=原位替换（换写中文键=别名
+    # 行收敛），其余同键命中行丢弃（防后行覆盖回写值）；无该行则文末追加（空行
+    # + $Comment 注释行，$Comment 空=只补键行）。其余行、BOM、换行风格原样
+    # 保留；文件缺失=按 $NewFileLines 建新（调用方给缺省头；写入值随后走同一
+    # 原位替换回路=落盘形状单一路径）。
     $dir = Split-Path $Script:InputConfPath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $utf8Bom = New-Object System.Text.UTF8Encoding($true)
     if (-not (Test-Path $Script:InputConfPath)) {
-        $header = @("# 灵犀输入法配置（win 前端与 server 共读）",
-                    "# 语音编辑窗：0=直接上屏（缺省）；1=弹编辑窗确认制",
-                    "语音编辑窗 = 0")
+        $seed = @($NewFileLines)
+        if ($seed.Count -eq 0) { $seed = @("# 灵犀输入法配置（win 前端与 server 共读）") }
         [System.IO.File]::WriteAllText($Script:InputConfPath,
-            (($header -join "`r`n") + "`r`n"), $utf8NoBomEnc)
+            (($seed -join "`r`n") + "`r`n"), $utf8NoBomEnc)
     }
     $bytes = [System.IO.File]::ReadAllBytes($Script:InputConfPath)
     $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and
@@ -480,7 +491,10 @@ function Write-VoiceEditorConf([bool]$on) {
     $enc = if ($hasBom) { $utf8Bom } else { $utf8NoBomEnc }
     $text = [System.IO.File]::ReadAllText($Script:InputConfPath, $enc)
     $nl = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
-    $newLine = "语音编辑窗 = " + $(if ($on) { "1" } else { "0" })
+    $newLine = "$Key = $Value"
+    $keysHit = (@($Key) + @($Aliases) |
+                ForEach-Object { "$_".ToLowerInvariant() } |
+                Select-Object -Unique)
     $lines = $text -split "`r`n|`n"
     $out = New-Object System.Collections.Generic.List[string]
     $replaced = $false
@@ -490,8 +504,8 @@ function Write-VoiceEditorConf([bool]$on) {
         if ($t -ne "" -and -not $t.StartsWith("#") -and -not $t.StartsWith(";")) {
             $eq = $t.IndexOf("=")
             if ($eq -ge 1) {
-                $k = $t.Substring(0, $eq).Trim().ToLower()
-                $hit = (@("语音编辑窗", "voice_editor") -contains $k)
+                $k = $t.Substring(0, $eq).Trim().ToLowerInvariant()
+                $hit = ($keysHit -contains $k)
             }
         }
         if ($hit) {
@@ -502,11 +516,31 @@ function Write-VoiceEditorConf([bool]$on) {
     }
     if (-not $replaced) {
         if ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -ne "") { $out.Add("") }
-        $out.Add("# 语音上屏编辑窗（2026-12-24 缺省 0=直接上屏；1=弹编辑窗确认制）")
+        if ("$Comment" -ne "") { $out.Add("# " + $Comment) }
         $out.Add($newLine)
     }
     [System.IO.File]::WriteAllText($Script:InputConfPath,
         (($out -join $nl) + $nl), $enc)
+}
+
+# ---- input.conf「语音编辑窗」（「语音」页「上屏方式」卡开关，2026-12-24）----
+function Read-VoiceEditorConf {
+    # 缺省关=直接上屏（2026-12-24 主人拍板缺省反转；编辑窗确认制转可选）。
+    # 委托 Read-InputKey -LastWins（后行覆盖=server 同语义）；真值表与旧实现
+    # 逐字等价（1/true/on/开；无键/空值=False）。
+    $v = (Read-InputKey -Keys @("语音编辑窗", "voice_editor") -LastWins).ToLowerInvariant()
+    return (@("1", "true", "on", "开") -contains $v)
+}
+
+function Write-VoiceEditorConf([bool]$on) {
+    # 委托 Write-InputKey（原位替换/同键收敛/追加带注释/BOM+CRLF 保留=全同件）；
+    # 新建文件种子=旧实现三行原样（含缺省键行），SelfTest 回路断言=等价证明。
+    Write-InputKey -Key "语音编辑窗" -Aliases @("voice_editor") `
+        -Comment "语音上屏编辑窗（2026-12-24 缺省 0=直接上屏；1=弹编辑窗确认制）" `
+        -Value $(if ($on) { "1" } else { "0" }) `
+        -NewFileLines @("# 灵犀输入法配置（win 前端与 server 共读）",
+                        "# 语音编辑窗：0=直接上屏（缺省）；1=弹编辑窗确认制",
+                        "语音编辑窗 = 0")
 }
 
 # ---- local-llm.conf（页1「本地端点」；server local_llm.rs 每次调用现读首节，
@@ -570,6 +604,21 @@ function Normalize-RerankTimeout([string]$text) {
     return @{ conf = ""; display = "0" }
 }
 
+function Normalize-AsrTimeout([string]$text) {
+    # 页2 本地转写超时输入 → @{ conf; display }（Linux SpinRow 0..120000 步进
+    # 500 口径：非负整数才有效、超界 clamp 120000；0=显式「服务端默认 25000」
+    # 档照写 conf〔与页1 重排超时 0=留空不同：server 对超时键 0/空同义，写 0
+    # 表达已表态；Linux 语音页 _write_local_asr str(val) 同款〕；空文本=未设档
+    # 显示 0；无效输入 $null=回弹上一有效值不写盘）
+    $t = ([string]$text).Trim()
+    if ($t -eq "") { return @{ conf = "0"; display = "0" } }
+    if ($t -notmatch '^\d+$') { return $null }
+    $v = 0L
+    if (-not [long]::TryParse($t, [ref]$v)) { return $null }
+    if ($v -gt 120000) { $v = 120000 }
+    return @{ conf = "$v"; display = "$v" }
+}
+
 function Get-LlamaBaseUrl {
     # local-llm.conf 首个非空地址（去尾 /），缺省 env → http://127.0.0.1:8080
     #（lxconf.llama_base_url 同款）
@@ -610,6 +659,57 @@ function Get-LlamaStatus {
     if ($res.pid -eq "") {
         $port = 8080
         try { $u = [uri]$base; if ($u.Port -gt 0) { $port = $u.Port } } catch { }
+        try {
+            $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop |
+                    Select-Object -First 1
+            if ($conn) {
+                $lp = Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue
+                if ($lp) { $res.listener = "$($lp.ProcessName)（PID $($lp.Id)）" }
+            }
+        } catch { }
+    }
+    return $res
+}
+
+# ---- 语音本地端点（input.conf「语音本地端点/语音本地超时毫秒」两键，2026-12-24
+#      主人令「参考逐键重排设置」对齐轮；server 转写臂每轮现读=保存即生效
+#      不须重启，master 7db8170 顺带修启动期快照旧缺陷）----
+$Script:AsrDefaultUrl = "http://127.0.0.1:9081"
+
+function Get-AsrEndpointBase {
+    # conf「语音本地端点」（首个非空命中，server scan_local_asr 同款）→ 缺省
+    # http://127.0.0.1:9081。env LINGXI_VOICE_ASR_SERVER_URL 是 win 前端拉
+    # server 时的进程环境，编辑器读不到可靠值，不做二级回落——缺省值即前端
+    # 固定注入的那个（ime_lingxi.py _server_env setdefault）。
+    $v = Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")
+    if ($v -ne "") { return $v }
+    return $Script:AsrDefaultUrl
+}
+
+function Get-WhisperStatus([string]$base, [int]$port) {
+    # 语音本地 :port 只读状态（Get-LlamaStatus 同款骨架；whisper-server 无
+    # /v1/models——whisper.cpp 1.9.5 路由仅 / /inference /load /health——只探
+    # /health；PID=whisper-server 进程按命令行 --port 对号，多实例各归各位，
+    # 无 --port=whisper.cpp 缺省 8080 对不上号=空宁缺毋张冠李戴〔Linux
+    # whisper_status 同款〕；无本机进程而端口在听=监听者名→隧道/远端可辨。
+    # 此件不碰进程；whisper 启停归脚本/模型选择即存=不夺权）
+    $res = @{ running = $false; pid = ""; url = $base; listener = "" }
+    try {
+        $r = Invoke-WebRequest -Uri "$base/health" -UseBasicParsing -TimeoutSec 2
+        $res.running = ($r.StatusCode -eq 200)
+    } catch { return $res }
+    try {
+        $mine = @(Get-CimInstance Win32_Process -Filter "Name='whisper-server.exe'" |
+                  Where-Object {
+                      $cl = [string]$_.CommandLine
+                      if ($cl -match '--port[= ]([0-9]+)') { return ([int]$Matches[1]) -eq $port }
+                      return ($port -eq 8080)
+                  })
+        if ($mine.Count -gt 0) {
+            $res.pid = (@($mine | ForEach-Object { "$($_.ProcessId)" }) -join "/")
+        }
+    } catch { }
+    if ($res.pid -eq "") {
         try {
             $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop |
                     Select-Object -First 1
@@ -842,6 +942,57 @@ if ($SelfTest) {
     $ok = $ok -and ((Read-VoiceEditorConf) -eq $true)   # 新建文件含键=1
     Remove-Item $Script:InputConfPath -Force -ErrorAction SilentlyContinue
     $Script:InputConfPath = $origInput
+    # input.conf 单键读写泛化（2026-12-24 语音本地端点轮；server scan_local_asr
+    # 同语义）：缺文件读空/建新带头、首个非空生效、别名行原位替换收敛中文键、
+    # 同键多行收敛为一、其余行保留、空值写入、Normalize-AsrTimeout 三态
+    $tmpK = Join-Path $env:TEMP "lingxi-st-inputkey.conf"
+    $origInput2 = $Script:InputConfPath
+    $Script:InputConfPath = $tmpK
+    if (Test-Path $tmpK) { Remove-Item $tmpK -Force }
+    $okK = ((Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")) -eq "")
+    Write-InputKey -Key "语音本地端点" -Aliases @("voice_local_asr_url") `
+        -Comment "本地识别 whisper-server 基址（缺省 http://127.0.0.1:9081）" `
+        -Value "http://127.0.0.1:19081" `
+        -NewFileLines @("# 灵犀输入法配置（win 前端与 server 共读）")
+    $rawK = [System.IO.File]::ReadAllText($tmpK)
+    $okK = $okK -and
+           ((Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")) -eq "http://127.0.0.1:19081") -and
+           $rawK.Contains("# 灵犀输入法配置（win 前端与 server 共读）") -and
+           $rawK.Contains("# 本地识别 whisper-server 基址（缺省 http://127.0.0.1:9081）")
+    [System.IO.File]::WriteAllText($tmpK,
+        ("voice_local_asr_url = http://127.0.0.1:29081{0}语音本地端点 = http://127.0.0.1:39081{0}语音编辑窗 = 1{0}" -f "`r`n"),
+        $utf8NoBomEnc)
+    Write-InputKey -Key "语音本地端点" -Aliases @("voice_local_asr_url") `
+        -Comment "" -Value "http://127.0.0.1:19081" `
+        -NewFileLines @("# 灵犀输入法配置（win 前端与 server 共读）")
+    $rawK = [System.IO.File]::ReadAllText($tmpK)
+    $okK = $okK -and
+           ((Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")) -eq "http://127.0.0.1:19081") -and
+           (([regex]::Matches($rawK, "voice_local_asr_url|语音本地端点 =")).Count -eq 1) -and
+           (-not $rawK.Contains("voice_local_asr_url")) -and
+           $rawK.Contains("语音编辑窗 = 1")
+    Write-InputKey -Key "语音本地超时毫秒" -Aliases @("voice_local_asr_timeout_ms") `
+        -Comment "本地转写单次超时档位（毫秒）；0=服务端默认 25000" -Value "3000" `
+        -NewFileLines @()
+    $okK = $okK -and
+           ((Read-InputKey -Keys @("语音本地超时毫秒", "voice_local_asr_timeout_ms")) -eq "3000") -and
+           ((Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")) -eq "http://127.0.0.1:19081")
+    Write-InputKey -Key "语音本地超时毫秒" -Aliases @("voice_local_asr_timeout_ms") `
+        -Comment "" -Value "" `
+        -NewFileLines @()
+    $okK = $okK -and
+           ((Read-InputKey -Keys @("语音本地超时毫秒", "voice_local_asr_timeout_ms")) -eq "") -and
+           ((Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")) -eq "http://127.0.0.1:19081")
+    $an0 = Normalize-AsrTimeout "0"; $anE = Normalize-AsrTimeout ""
+    $okK = $okK -and ($null -ne $an0) -and ($an0.display -eq "0") -and
+           ($null -ne $anE) -and ($anE.display -eq "0") -and
+           ($null -eq (Normalize-AsrTimeout "abc")) -and
+           ($null -eq (Normalize-AsrTimeout "-5")) -and
+           ((Normalize-AsrTimeout "130000").display -eq "120000") -and
+           ((Normalize-AsrTimeout "3000").display -eq "3000")
+    Remove-Item $tmpK -Force -ErrorAction SilentlyContinue
+    $Script:InputConfPath = $origInput2
+    $ok = $ok -and $okK
     # ---- 平台模板（2026-12-24 主人拍板三平台内置；对齐 Linux test_lxconf TestPresets）----
     $prRows = New-Object System.Collections.ArrayList
     $prLlm = New-Object System.Collections.ArrayList
@@ -920,7 +1071,7 @@ if ($SelfTest) {
     $Script:LocalLlmPath = $origLL
     $ok = $ok -and $okL
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关 + 平台模板 + 本地端点）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关/单键读写 + 平台模板 + 本地端点）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -1275,14 +1426,37 @@ $xamlStr = @'
                   </StackPanel>
                 </Grid>
                 <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
-                <Grid Margin="0,16,0,0">
+                <Rectangle Height="1" Fill="{StaticResource Line}" Margin="0,14,0,0"/>
+                <TextBlock x:Name="asrLocalTitle" Margin="0,12,0,0" FontSize="14"
+                           FontWeight="SemiBold" Text="本地模型 :9081 · 探测中…"/>
+                <TextBlock x:Name="asrLocalDetail" Style="{StaticResource SubText}" Margin="0,4,0,0"/>
+                <Grid Margin="0,10,0,0">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="150"/>
                     <ColumnDefinition Width="*"/>
                   </Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <ComboBox x:Name="asrCombo" Grid.Column="1" Width="400" HorizontalAlignment="Left"/>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="本地模型" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <ComboBox x:Name="asrCombo" Grid.Row="0" Grid.Column="1" Width="400" HorizontalAlignment="Left"/>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="地址（含端口）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="asrLocalUrl" Grid.Row="1" Grid.Column="1" Width="400" HorizontalAlignment="Left" Margin="0,0,0,10"/>
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="PID（自动识别）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="asrLocalPid" Grid.Row="2" Grid.Column="1" Width="400" HorizontalAlignment="Left" IsReadOnly="True" Margin="0,0,0,10"/>
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
+                    <!-- Padding=0 覆盖隐式样式 14,6：32dp 小方按钮否则内容区只剩 2px，单字符被裁没（页1 同款） -->
+                    <Button x:Name="asrTimeoutDec" Content="−" Width="32" Padding="0" Margin="0,0,6,0"/>
+                    <TextBox x:Name="asrLocalTimeout" Width="110" HorizontalContentAlignment="Center"/>
+                    <Button x:Name="asrTimeoutInc" Content="＋" Width="32" Padding="0" Margin="6,0,0,0"/>
+                  </StackPanel>
                 </Grid>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
+                           Text="缺省 http://127.0.0.1:9081；超时 0 = 服务端默认（25000 毫秒）；server 转写臂每轮现读=保存即生效。"/>
               </StackPanel>
             </Border>
 
@@ -1629,12 +1803,12 @@ function Combo-SelectedItem($cb) {
     return [string]$s
 }
 
-function Sync-WhisperCombos([switch]$NotRunningHint) {
+function Sync-WhisperCombos {
     # 「语音识别」卡「本地模型」下拉同步（=models 目录 *.bin 按名排序 + 清单外
-    # 当前模型绝对路径；2026-12-24 主人令页3 下拉撤除后单框）；-NotRunningHint 且
-    # 服务未运行时框选中项显示「当前本地模型未运行（已配置 模型名）」（禁用项，
-    # 仅提示不可选；2026-12-22 主人令；同日主人令补内嵌模型名=未运行也见配置）。
-    # 选择即存路径不带本开关，避免刚选好的模型立刻被提示覆盖。
+    # 当前模型绝对路径；2026-12-24 主人令页3 下拉撤除后单框）。旧「当前本地模型
+    # 未运行」框内提示项随同日本地端点轮撤除——未运行由状态行表达（asrLocalTitle）、
+    # 已配置模型由选中项直接显示（12-22 未运行提示令 + 12-24 模型可见令两全，
+    # 形态换成页1 同款）。
     $Script:ComboSyncing = $true
     $cb = $win.FindName("asrCombo")
     $cur = Resolve-WhisperModel
@@ -1651,22 +1825,14 @@ function Sync-WhisperCombos([switch]$NotRunningHint) {
         if ($sel -lt 0) { $sel = $cb.Items.IndexOf($cur) }
         $cb.SelectedIndex = $sel
     }
-    if ($NotRunningHint -and -not (Get-WhisperRunning)) {
-        $hint = New-Object System.Windows.Controls.ComboBoxItem
-        $hint.Content = if ($cur -ne "") { "当前本地模型未运行（已配置 $([IO.Path]::GetFileName($cur))）" }
-                        else { "当前本地模型未运行" }
-        $hint.IsEnabled = $false
-        [void]$cb.Items.Add($hint)
-        $cb.SelectedIndex = $cb.Items.Count - 1
-    }
     $Script:ComboSyncing = $false
 }
 
 function Update-LocalStatus {
     # 页1 本地进程状态（5s 定时+Loaded 跑）。口径=Linux A31 + 主人 12-24 两令：
     # 状态行只报「端口是否在运行」单行；模型/PID 自动识别进端点卡只读框
-    # （Set-RerankAutoRows）。页3 本地组随 2026-12-24 主人令撤除，whisper 状态
-    # 行不再有展示位（本地模型管理退出设置=Linux 同款）。
+    # （Set-RerankAutoRows）。页3 本地组已随 2026-12-24 主人令撤除；whisper 状态
+    # 行在语音页「语音识别」卡（Update-AsrLocalStatus，同定时旁挂）。
     $rerankTitle = $win.FindName("rerankTitle")
     $rerankDetail = $win.FindName("rerankDetail")
 
@@ -1682,11 +1848,58 @@ function Update-LocalStatus {
     Set-RerankAutoRows ([string](Read-LocalLlmConf).model) $st
 }
 
+function Update-AsrLocalStatus {
+    # 语音识别卡 本地模型状态行 + PID 只读框（页1 Update-LocalStatus 同一 5s
+    # 定时+Loaded 旁挂跑；Linux 语音页 _status_apply 同口径）。地址无效=红字
+    # 报错不探测；PID 四态=本机 whisper-server（按 --port 对号）/ 无本机进程
+    # 而端口在听=监听者名·疑似隧道远端 / 监听进程未知 / 未运行（Linux
+    # pid_status_text 同款文案）。
+    $title = $win.FindName("asrLocalTitle")
+    $detail = $win.FindName("asrLocalDetail")
+    $pBox = $win.FindName("asrLocalPid")
+    $base = Get-AsrEndpointBase
+    $port = 9081
+    $valid = $true
+    try {
+        $u = [uri]$base
+        if ($u.Port -gt 0) { $port = $u.Port }
+        if (-not (($u.Scheme -eq "http") -or ($u.Scheme -eq "https")) -or ("$($u.Host)" -eq "")) { $valid = $false }
+    } catch { $valid = $false }
+    if (-not $valid) {
+        $title.Foreground = $Script:BrErr
+        $title.Text = "本地模型 · 地址无效"
+        $detail.Text = "「地址（含端口）」不是可解析的 http(s) 地址——修正后保存即生效"
+        if ($pBox.Text -ne "未运行") { $pBox.Text = "未运行" }
+        $pBox.Foreground = $Script:BrSub
+        return
+    }
+    $st = Get-WhisperStatus $base $port
+    if ($st.running) {
+        $title.Foreground = $Script:BrOk
+        $title.Text = "本地模型 :$port · 运行中"
+        $detail.Text = ""
+    } else {
+        $title.Foreground = $Script:BrErr
+        $title.Text = "本地模型 :$port · 未运行"
+        $detail.Text = "本地识别暂不可用（转写走云端识别链），云端链不受影响"
+    }
+    $pTxt = "未运行"; $pFg = $Script:BrSub
+    if ($st.running) {
+        $pp = ([string]$st.pid).Trim()
+        $ll = ([string]$st.listener).Trim()
+        if ($pp -ne "") { $pTxt = "$pp（本机 whisper-server）" }
+        elseif ($ll -ne "") { $pTxt = "无本机进程 · $ll · 疑似隧道/远端" }
+        else { $pTxt = "监听进程未知" }
+    }
+    if ($pBox.Text -ne $pTxt) { $pBox.Text = $pTxt }
+    $pBox.Foreground = $pFg
+}
+
 # ---- 「语音识别」卡 本地模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
 #      未运行→仅保存不拉起。2026-12-24 主人令页3 whisper 开关撤除后，本地识别
 #      启停退出设置=Linux 同款，voice.json 自启标志归脚本/手改）----
 function Apply-WhisperModel([string]$item) {
-    if ($item -eq "" -or $item.StartsWith("当前本地模型未运行")) { return }
+    if ($item -eq "") { return }
     $model = Resolve-ModelItem $item
     if ($model -eq "" -or -not (Test-Path $model)) {
         Set-Status "模型文件不存在：$model" $true
@@ -1841,7 +2054,7 @@ $win.FindName("rerankTimeout").Add_TextChanged({ Kick-RerankTimer })
 # 即时返回不卡 UI，远端地址才可能短暂等待）
 $Script:LocalStatusTimer = New-Object System.Windows.Threading.DispatcherTimer
 $Script:LocalStatusTimer.Interval = [TimeSpan]::FromSeconds(5)
-$Script:LocalStatusTimer.Add_Tick({ Update-LocalStatus })
+$Script:LocalStatusTimer.Add_Tick({ Update-LocalStatus; Update-AsrLocalStatus })
 $win.FindName("rerankTimeoutDec").Add_Click({
     $n = Normalize-RerankTimeout $win.FindName("rerankTimeout").Text
     $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
@@ -1851,6 +2064,99 @@ $win.FindName("rerankTimeoutInc").Add_Click({
     $n = Normalize-RerankTimeout $win.FindName("rerankTimeout").Text
     $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
     $win.FindName("rerankTimeout").Text = "$([Math]::Min(60000, $v + 100))"
+})
+
+# ---- 页2「语音识别」卡 本地端点（input.conf「语音本地端点/超时」两键；600ms
+#      去抖落盘，server 转写臂每轮现读=保存即生效**不须重启**——Linux 语音页
+#      _on_local_asr 同口径；超时无效输入回弹上一有效值=SpinRow 语义）----
+$Script:AsrSyncing = $false
+$Script:AsrTimeoutLast = "0"
+$Script:AsrEpTimer = New-Object System.Windows.Threading.DispatcherTimer
+$Script:AsrEpTimer.Interval = [TimeSpan]::FromMilliseconds(600)
+$Script:AsrEpTimer.Add_Tick({
+    $Script:AsrEpTimer.Stop()
+    Save-AsrEndpoint
+})
+
+function Sync-AsrEndpointUi {
+    # 磁盘 → 字段（初载；AsrSyncing 挡 TextChanged 回环）。端点 conf 无值=框内
+    # 显示缺省但不回写（Linux sync_all 同款）；PID 框=只读展示位由
+    # Update-AsrLocalStatus 定稿，此处不碰。
+    $ep = Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")
+    if ($ep -eq "") { $ep = $Script:AsrDefaultUrl }
+    $n = Normalize-AsrTimeout (Read-InputKey -Keys @("语音本地超时毫秒", "voice_local_asr_timeout_ms"))
+    if ($null -eq $n) { $n = @{ conf = "0"; display = "0" } }
+    $Script:AsrSyncing = $true
+    try {
+        $win.FindName("asrLocalUrl").Text = $ep
+        $win.FindName("asrLocalTimeout").Text = $n.display
+        $Script:AsrTimeoutLast = $n.display
+    } finally {
+        $Script:AsrSyncing = $false
+    }
+}
+
+function Save-AsrEndpoint {
+    # 字段 → input.conf 两键，各自与现值不同才落键（免得只改地址也冒超时键、
+    # 反之亦然；Linux _write_local_asr 同纪律）；端点清空=写空值=回落缺省。
+    if ($Script:AsrSyncing) { return }
+    $tBox = $win.FindName("asrLocalTimeout")
+    $n = Normalize-AsrTimeout $tBox.Text
+    if ($null -eq $n) {
+        $tBox.Text = $Script:AsrTimeoutLast
+        Set-Status "超时须为 0-120000 的整数（0=服务端默认 25000 毫秒）——已回弹上一值" $true
+        return
+    }
+    $Script:AsrTimeoutLast = $n.display
+    if ($tBox.Text -ne $n.display) {
+        $Script:AsrSyncing = $true
+        $tBox.Text = $n.display
+        $Script:AsrSyncing = $false
+    }
+    try {
+        $curEp = Read-InputKey -Keys @("语音本地端点", "voice_local_asr_url")
+        $newEp = ([string]$win.FindName("asrLocalUrl").Text).Trim()
+        $changed = $false
+        if ($newEp -ne $curEp) {
+            Write-InputKey -Key "语音本地端点" -Aliases @("voice_local_asr_url") `
+                -Comment "本地识别 whisper-server 基址（缺省 http://127.0.0.1:9081；server 转写臂每轮现读=保存即生效；清空=回落缺省）" `
+                -Value $newEp `
+                -NewFileLines @("# 灵犀输入法配置（win 前端与 server 共读）")
+            $changed = $true
+        }
+        $curT = Read-InputKey -Keys @("语音本地超时毫秒", "voice_local_asr_timeout_ms")
+        $curTn = Normalize-AsrTimeout $curT
+        $curDisp = if ($null -ne $curTn) { $curTn.display } else { [string]$curT }
+        if ($n.display -ne $curDisp) {
+            Write-InputKey -Key "语音本地超时毫秒" -Aliases @("voice_local_asr_timeout_ms") `
+                -Comment "本地转写单次超时档位（毫秒）；0=服务端默认 25000" `
+                -Value $n.display `
+                -NewFileLines @("# 灵犀输入法配置（win 前端与 server 共读）")
+            $changed = $true
+        }
+        if ($changed) { Set-Status "本地识别端点已保存（server 转写臂每轮现读，保存即生效）" $false }
+        Update-AsrLocalStatus
+    } catch {
+        Set-Status "input.conf 写入失败: $($_.Exception.Message)" $true
+    }
+}
+
+function Kick-AsrTimer {
+    if ($Script:AsrSyncing) { return }
+    $Script:AsrEpTimer.Stop()
+    $Script:AsrEpTimer.Start()
+}
+$win.FindName("asrLocalUrl").Add_TextChanged({ Kick-AsrTimer })
+$win.FindName("asrLocalTimeout").Add_TextChanged({ Kick-AsrTimer })
+$win.FindName("asrTimeoutDec").Add_Click({
+    $n = Normalize-AsrTimeout $win.FindName("asrLocalTimeout").Text
+    $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
+    $win.FindName("asrLocalTimeout").Text = "$([Math]::Max(0, $v - 500))"
+})
+$win.FindName("asrTimeoutInc").Add_Click({
+    $n = Normalize-AsrTimeout $win.FindName("asrLocalTimeout").Text
+    $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
+    $win.FindName("asrLocalTimeout").Text = "$([Math]::Min(120000, $v + 500))"
 })
 
 # ---- 语音页 识别/整理 列表 勾入/移出/排序（改动即存；KeepSel 按 Tag 定位不丢）----
@@ -2444,6 +2750,7 @@ if (-not $AutoSaveTest) {
     Sync-WhisperCombos
     Sync-VoiceEditorUi
     Sync-RerankEndpointUi
+    Sync-AsrEndpointUi
     $Script:LocalStatusTimer.Start()
     # 测试钩子：LINGXI_CONFIG_TAB=1 逐键重排 / 2 语音 / 3 模型配置 直开对应
     # 页（截图目检用，无副作用）；LINGXI_CONFIG_EXPAND=1 首张平台卡展开
@@ -2462,7 +2769,8 @@ if (-not $AutoSaveTest) {
     }
     $win.Add_Loaded({
         Update-LocalStatus
-        Sync-WhisperCombos -NotRunningHint
+        Update-AsrLocalStatus
+        Sync-WhisperCombos
         # 后台 pythonw 拉起受 Windows 前台锁：窗口会开在当前全屏应用后面
         # （2026-12-21 主人实机「点击出不来」的根因），Loaded 后短暂置顶
         # 抢前再归还，任务栏橙闪变成真到前台
@@ -2546,7 +2854,7 @@ if ($AutoSaveTest) {
 }
 
 # ---- 无 UI 平台模板对话框探针：构建不显示，核四项下拉 + 副标题/开关联动 +
-#      语音页（编号撤除/列表行带模型/未运行提示带模型；12-24 主人令）
+#      语音页（编号撤除/列表行带模型/本地状态端点组；12-24 主人令）
 #      （同 Linux 无头探针口径；XAML 语法错在此即炸，不必实机开）----
 if ($ProbeDlg) {
     $okD = $true
@@ -2592,8 +2900,9 @@ if ($ProbeDlg) {
                ($null -eq $win.FindName("closeBtn")) -and
                ($null -ne $win.FindName("platformList")) -and
                ($null -ne $win.FindName("addBtn"))
-        # 语音页（12-24 主人令两令）：模块编号撤除；识别/整理列表行「平台 · 模型」
-        # （Tag=平台名，与清单平台对得上）；本地模型未运行提示内嵌已配置模型名
+        # 语音页（12-24 主人令）：编号撤除；识别/整理列表行「平台 · 模型」
+        # （Tag=平台名，与清单平台对得上）；本地端点组在位（端点框有值、超时为
+        # 数字、PID 只读；旧框内未运行提示项已撤=任何状态下选中项都不是提示项）
         $okD = $okD -and ((($win.FindName("asrTitle").Text) +
                            ($win.FindName("cleanupTitle").Text) +
                            ($win.FindName("commitTitle").Text)) -notmatch "[①②③]")
@@ -2603,14 +2912,24 @@ if ($ProbeDlg) {
                        (([string]$it.Content).StartsWith(([string]$it.Tag) + " · "))
             }
         }
-        Sync-WhisperCombos -NotRunningHint
-        $hintSel = Combo-SelectedItem $win.FindName("asrCombo")
-        if (Get-WhisperRunning) {
-            $okD = $okD -and ($hintSel -ne "") -and (-not $hintSel.StartsWith("当前本地模型未运行"))
-        } else {
-            $okD = $okD -and ($hintSel.StartsWith("当前本地模型未运行")) -and
-                   (($hintSel -eq "当前本地模型未运行") -or ($hintSel -like "当前本地模型未运行（已配置 *）"))
-        }
+        $okD = $okD -and ($null -ne $win.FindName("asrLocalTitle")) -and
+               ($null -ne $win.FindName("asrLocalDetail")) -and
+               ($null -ne $win.FindName("asrLocalUrl")) -and
+               ($null -ne $win.FindName("asrLocalPid")) -and
+               ($null -ne $win.FindName("asrLocalTimeout")) -and
+               ($null -ne $win.FindName("asrTimeoutDec")) -and
+               ($null -ne $win.FindName("asrTimeoutInc")) -and
+               ($win.FindName("asrLocalPid").IsReadOnly) -and
+               ((([string]$win.FindName("asrLocalUrl").Text)).Trim() -ne "") -and
+               (([string]$win.FindName("asrLocalTimeout").Text) -match '^\d+$')
+        Sync-WhisperCombos
+        $sel = Combo-SelectedItem $win.FindName("asrCombo")
+        $okD = $okD -and ((-not ((Resolve-WhisperModel) -ne "")) -or
+               (($sel -ne "") -and (-not $sel.StartsWith("当前本地模型未运行"))))
+        Update-AsrLocalStatus
+        $asrT = [string]$win.FindName("asrLocalTitle").Text
+        $okD = $okD -and (($asrT -like "*运行中") -or ($asrT -like "*未运行") -or
+               ($asrT -like "*地址无效"))
         # 卡编辑回写核（纯内存不碰盘）：播种行对象→建卡→改字段断言行对象回写+
         # 副题刷新+KEY 眼睛互切（保存去抖 timer 探针退出前掐掉=真清单零风险；
         # ProbeDlg 前段已 Load-All 真数据，断言对象取播种行的卡=末张）
@@ -2643,7 +2962,7 @@ if ($ProbeDlg) {
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }
-    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/行带模型/未运行提示带模型）"; $win.Close(); exit 0 }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/行带模型/本地状态端点组）"; $win.Close(); exit 0 }
     Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 
