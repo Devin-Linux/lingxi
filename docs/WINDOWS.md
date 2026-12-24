@@ -1059,6 +1059,36 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
   等价冗余，Linux 同款亦无；主人 12-24 问询后拍板撤，勿重提）。
   SelfTest/AutoSaveTest/ProbeDlg 全绿 + 截图目检（折叠/展开两态对齐 Linux），
   重新部署。
+- **2026-12-24 win 两卡卡化轮（主人令附截图指认太丑：「云端模型上方增加一条
+  线，和本地模型上方的线一致」+「云端模型的展示可参考模型配置页」；拍板
+  整理卡一起改成同款）**：两卡卡题下加 1px Line（asrCloudSep/llmCloudSep，
+  与本地模型上方线同款）；「语音输入整理」卡题去「· 云端」尾、其后加「云端
+  模型」标题行+`btnLlmAddModel`（识别/整理同骨架）；云端链撤 lstAsr/lstCleanup
+  两 ListBox+右侧文字钮列+两侧候选池下拉与「＋勾入」，改**页3 平台卡同款单行
+  卡**（$ChainRowXaml 独立 Parse：题=平台名+灰字副题「识别/整理 模型 · 超时Nms」
+  〔Linux ChainList 同款格式〕+行内 ✕移出/▼下移/▲上移 MDL2 图标钮 32×26，
+  度量照 $PlatformCardXaml）。数据级：Get-AsrCandidates 泛化 **Get-ChainCandidates**
+  双角色（ChainRoles 表=asr/llm 各 model/timeout/label；Linux 侧
+  lxconf.chain_candidates 同语义对位件，合并 75740c2 带入）；卡化件 New/
+  Rebuild-ChainCards+Update-ChainCardSubtitle+Move/Remove/Join-ChainRow+
+  New-ChainCandidateMenu（只建不开=探针直测项数）。**实锤坑（AutoSaveTest
+  卡片行点击组抓住）**：勾选序 ArrayList 的变更操作必须**直写 $Script:SelAsr/
+  SelLlm**（成员访问/传参）——赋值中转（`$sel = if …`）被 PS 对右侧 IEnumerable
+  展平成快照数组、函数 `return ,$list` 一层包装也挡不住输出流递归展平，引用
+  丢失 Remove/Move 全落空；已在 ChainRoles 段注入档。随撤：KeepSel 按名回选、
+  ComboSyncing、New-ChainItem/New-PoolItem/Get-SelTag/Get-ItemIndexByTag、
+  Join-AsrPlatform、旧九钮处理器（勿重提）。探针：SelfTest 候选组双角色化
+  （C 行带双角色模型=两侧唯一候选）；AutoSaveTest +③b 卡片行真点击路径
+  （RaiseEvent ▲▼✕/候选菜单项，断言勾选序/链文件/卡片三方同步+越界不动）；
+  ProbeDlg +两容器/两钮/两分隔线在位+旧控件十五撤断言+卡片数=勾选数/副题
+  「{角色} {模型}」起头/三钮 Tag 齐/菜单项数=候选数。验证=pwsh+PS5.1（64/32
+  位真宿主）三探针全绿；PrintWindow 目检（真数据单行卡+沙箱多行卡堆叠/长名
+  TextTrimming/三钮右贴）；install-llm-config-tool.ps1 重部署 SHA256 一致。
+  合并背景：本轮开工时 origin/master 前进两提交（75740c2 组头两钮轮/cd48599
+  本地组折叠轮=Linux 侧同题令实现），照 12-24 变体流程 merge 进 win-main
+  （198be11；FEATURES 配置界面行冲突=Linux 列取新版+win 列取 HEAD 完整版）。
+  两端增加模型交互形态各自拍板并存：Linux=ChainAddDialog 勾选弹窗、win=候选
+  菜单（主人分别拍板；如需统一待主人示下）。
 - **2026-12-24 win 语音卡重构轮（主人令四点：删「本地识别暂不可用…」句/
   本地模型按端口自行检测+移至端口下方+未运行默认折叠/卡题「语音识别·云端
   识别为主，本地whisper备用」→「语音识别」+下方加「云端模型」标题与「本地

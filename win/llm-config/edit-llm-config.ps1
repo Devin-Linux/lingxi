@@ -10,9 +10,13 @@
 #     每次调用现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」
 #     对齐、同日追加「模型按端口自动识别」+「PID 段自动识别」）；
 #   页2「语音」= 语音识别 / 语音输入整理 / 上屏方式 三卡（12-24 主人令：模块
-#     编号 ①②③ 撤除；识别/整理两卡列表行「平台 · 模型」同令；同日晚令识别卡
-#     重构=卡题改「语音识别」，分「云端模型」「本地模型」两级标题，云端组标题行
-#     最右「＋ 增加模型」钮=弹候选菜单勾入链〔候选池下拉与「＋勾入」撤除〕）
+#     编号 ①②③ 撤除；同日晚令识别卡重构=卡题改「语音识别」，分「云端模型」
+#     「本地模型」两级标题，云端组标题行最右「＋ 增加模型」钮=弹候选菜单勾入链
+#     〔候选池下拉与「＋勾入」撤除〕；再晚令两卡卡化=卡题下加分隔线（与本地模型
+#     上方线一致）+「云端模型」级标题行+云端链改页3 平台卡同款单行卡（题=平台名
+#     +灰字副题「识别/整理 模型 · 超时Nms」+行内 ✕移出/▼下移/▲上移图标钮；
+#     旧 ListBox/候选池/文字钮全撤，整理卡同构化+新增 btnLlmAddModel 同款弹菜单，
+#     cleanupTitle 卡题去「· 云端」尾））
 #     （直接上屏=缺省，弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——
 #     win 前端每会话现读、server 热重载，保存即生效）；
 #   页3「模型配置」= 云端平台卡列表（2026-12-24 主人令「取消本地模型，仅保留
@@ -405,13 +409,31 @@ function Prune-Sel {
     return ,$warn
 }
 
-function Get-AsrCandidates {
-    # 「云端模型」组可增加的平台=清单中带识别模型、未勾入（数据级函数，
-    # SelfTest 直测；原候选池下拉同口径，2026-12-24 晚令「＋ 增加模型」弹菜单用）
+# 云端链双角色元数据（2026-12-24 晚令整理卡同构化：识别/整理共用一套卡化件；
+# model/timeout=清单行字段名，label=文案角色名。Linux lxconf.chain_candidates
+# 同语义对位件在 win 侧的实现即凭此表分派）
+$Script:ChainRoles = @{
+    asr = @{ model = "asr_model"; timeout = "asr_timeout"; label = "识别" }
+    llm = @{ model = "llm_model"; timeout = "llm_timeout"; label = "整理" }
+}
+
+# 勾选序集合取用口径（2026-12-24 卡化轮实锤坑，AutoSaveTest 卡片行点击组
+# 抓住）：SelAsr/SelLlm 的**变更**操作必须直接写在 $Script: 变量上（成员访问
+# 或传参），双角色分派=按 role 双分支直写——赋值中转（$sel = if …/函数
+# return ,$list）会把 ArrayList 展平成元素快照数组（PS 赋值对右侧 IEnumerable
+# 枚举一层，函数输出流递归展平），引用丢失 Remove/Move 全落空。只读枚举与
+# .Count 不受影响。
+
+function Get-ChainCandidates([string]$role) {
+    # 「云端模型」组可增加的平台=清单中带对应角色模型、未勾入（数据级函数，
+    # SelfTest 直测；2026-12-24 晚令「＋ 增加模型」弹菜单用，同日晚整理卡
+    # 同构化=双角色。原 Get-AsrCandidates 单角色版随撤）
     $out = @()
     foreach ($r in $Script:Registry) {
         $nm = ([string]$r.name).Trim()
-        if ((Has-AsrRole $r) -and -not ($Script:SelAsr -contains $nm)) { $out += $nm }
+        $has = if ($role -eq "asr") { Has-AsrRole $r } else { Has-LlmRole $r }
+        $in = if ($role -eq "asr") { $Script:SelAsr -contains $nm } else { $Script:SelLlm -contains $nm }
+        if ($has -and -not $in) { $out += $nm }
     }
     return $out
 }
@@ -856,17 +878,21 @@ if ($SelfTest) {
     [void]$Script:SelAsr.Add("B")   # B 无识别模型 → 应被修剪
     $warn = Prune-Sel
     $ok = $ok -and ($warn.Count -eq 1) -and ($Script:SelAsr.Count -eq 1)
-    # 「云端模型」增加候选口径（2026-12-24 晚令弹菜单数据源 Get-AsrCandidates）：
-    # =带识别模型、未勾入。现 SelAsr=[MiMo]、B 无识别模型 → 候选空；C 加识别
-    # 模型后应成为唯一候选（不影响后续链生成——C 不在勾选集合）
-    $ok = $ok -and ((Get-AsrCandidates).Count -eq 0)
+    # 「云端模型」增加候选口径（2026-12-24 晚令弹菜单数据源 Get-ChainCandidates，
+    # 同日晚整理卡同构化=双角色）：候选=带对应角色模型、未勾入。现 SelAsr=[MiMo]、
+    # B 无识别模型 → 识别候选空；SelLlm=[MiMo,DeepSeek] 都带整理模型 → 整理候选
+    # 亦空；C 加双角色模型后应成为两侧唯一候选（C 不在勾选集合，不影响后续链生成）
+    $ok = $ok -and ((Get-ChainCandidates "asr").Count -eq 0) -and
+                   ((Get-ChainCandidates "llm").Count -eq 0)
     $rC = New-PlatformRow
-    $rC.name = "C"; $rC.asr_model = "asr-c"
+    $rC.name = "C"; $rC.asr_model = "asr-c"; $rC.llm_model = "llm-c"
     $regSaved = $Script:Registry          # Registry=定长数组，换探针数组再还原
     $Script:Registry = @($regSaved) + @($rC)
-    $cands = Get-AsrCandidates
+    $candsA = Get-ChainCandidates "asr"
+    $candsL = Get-ChainCandidates "llm"
     $Script:Registry = $regSaved
-    $ok = $ok -and ($cands.Count -eq 1) -and ($cands[0] -eq "C")
+    $ok = $ok -and ($candsA.Count -eq 1) -and ($candsA[0] -eq "C") -and
+                   ($candsL.Count -eq 1) -and ($candsL[0] -eq "C")
     $crows = @()
     foreach ($nm in $Script:SelLlm) { $p = Find-Platform $nm; if ($p -and (Has-LlmRole $p)) {
         $crows += @{ name = $p.name; url = $p.url; model = $p.llm_model; key = $p.key; timeout = $p.llm_timeout; extra = $p.extra } } }
@@ -1062,7 +1088,7 @@ if ($SelfTest) {
     $Script:LocalLlmPath = $origLL
     $ok = $ok -and $okL
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + 增加模型候选 + voice.json + input.conf 上屏开关/单键读写 + 平台模板 + 本地端点）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + 增加模型候选〔识别/整理〕 + voice.json + input.conf 上屏开关/单键读写 + 平台模板 + 本地端点）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -1076,10 +1102,10 @@ $dwmSig = @'
 '@
 Add-Type -MemberDefinition $dwmSig -Name Dwm -Namespace Win32 -PassThru | Out-Null
 
-$Script:ComboSyncing = $false
 $Script:VoiceEditorSyncing = $false
-$Script:KeepSelLlm = ""
-$Script:KeepSelAsr = ""
+# 云端链卡片索引（2026-12-24 晚令卡化轮：$Script:ChainCards[role] = 卡对象数组，
+# ProbeDlg/AutoSaveTest 断言用；旧 KeepSel 按名回选与 ComboSyncing 随列表撤除）
+$Script:ChainCards = @{ asr = @(); llm = @() }
 $Script:Rows = New-Object System.Collections.ObjectModel.ObservableCollection[object]
 
 $xamlStr = @'
@@ -1235,38 +1261,8 @@ $xamlStr = @'
       </Setter>
     </Style>
 
-    <Style TargetType="ListBox">
-      <Setter Property="Background" Value="{StaticResource Input}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="ItemContainerStyle">
-        <Setter.Value>
-          <Style TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-            <Setter Property="Padding" Value="10,6"/>
-            <Setter Property="Template">
-              <Setter.Value>
-                <ControlTemplate TargetType="ListBoxItem">
-                  <Border x:Name="bd" Background="Transparent" Padding="{TemplateBinding Padding}">
-                    <ContentPresenter/>
-                  </Border>
-                  <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                      <Setter TargetName="bd" Property="Background" Value="{StaticResource Hover}"/>
-                    </Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                      <Setter TargetName="bd" Property="Background" Value="#3a3a3a"/>
-                    </Trigger>
-                  </ControlTemplate.Triggers>
-                </ControlTemplate>
-              </Setter.Value>
-            </Setter>
-          </Style>
-        </Setter.Value>
-      </Setter>
-    </Style>
+    <!-- ListBox 隐式样式随 2026-12-24 晚令云端链卡化轮撤除（lstAsr/lstCleanup
+         改卡片行；ComboBox 样式保留=模板对话框 tpl 仍用） -->
 
     <Style TargetType="RadioButton">
       <!-- 深色单选（2026-12-24 上屏方式开关）：默认模板黑底下 bullet 不可见 -->
@@ -1395,7 +1391,9 @@ $xamlStr = @'
               <StackPanel>
                 <TextBlock x:Name="asrTitle" Style="{StaticResource CardTitle}"
                            Text="语音识别"/>
-                <Grid Margin="0,2,0,0">
+                <!-- 云端模型上方分隔线（2026-12-24 晚令「和本地模型上方的线一致」） -->
+                <Rectangle x:Name="asrCloudSep" Height="1" Fill="{StaticResource Line}" Margin="0,2,0,0"/>
+                <Grid Margin="0,12,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
@@ -1406,20 +1404,10 @@ $xamlStr = @'
                 </Grid>
                 <TextBlock Style="{StaticResource SubText}" Margin="0,6,0,0"
                            Text="云端识别链（识别默认走云端；平台需在「模型配置」页填「识别模型」；列表序=兜底顺序，本地开启且失败或录音&gt;60s 时按序启用）"/>
-                <Grid Margin="0,8,0,0">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="340"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <ListBox x:Name="lstAsr" Grid.Column="0" Height="64" Margin="0,0,12,0"/>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Top">
-                    <Button x:Name="btnAsrUp" Content="▲ 上移" Margin="0,0,0,8"/>
-                    <Button x:Name="btnAsrDown" Content="▼ 下移" Margin="0,0,0,8"/>
-                    <Button x:Name="btnAsrDel" Content="✕ 移出"/>
-                  </StackPanel>
-                </Grid>
-                <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+                <!-- 云端链卡片行容器（2026-12-24 晚令卡化轮：行=页3 平台卡同款
+                     单行卡，New-ChainCard 构建；旧 lstAsr ListBox+文字钮撤） -->
+                <StackPanel x:Name="asrCloudList" Margin="0,8,0,0"/>
+                <TextBlock x:Name="asrCloudStatus" Style="{StaticResource SubText}" Margin="0,2,0,0"/>
                 <Rectangle Height="1" Fill="{StaticResource Line}" Margin="0,14,0,0"/>
                 <TextBlock x:Name="asrLocalTitle" Margin="0,12,0,0" FontSize="14"
                            FontWeight="SemiBold" Cursor="Hand" ToolTip="点击展开 / 折叠本地参数"
@@ -1459,29 +1447,24 @@ $xamlStr = @'
 
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
-                <TextBlock x:Name="cleanupTitle" Style="{StaticResource CardTitle}" Text="语音输入整理（口语转书面）· 云端"/>
-                <TextBlock Style="{StaticResource SubText}"
-                           Text="云端整理链（平台需在「模型配置」页填「整理模型」；列表序=兜底顺序，未勾入的平台不参与整理）"/>
-                <Grid Margin="0,10,0,0">
+                <TextBlock x:Name="cleanupTitle" Style="{StaticResource CardTitle}"
+                           Text="语音输入整理（口语转书面）"/>
+                <Rectangle x:Name="llmCloudSep" Height="1" Fill="{StaticResource Line}" Margin="0,2,0,0"/>
+                <!-- 「云端」由下方级标题交代（识别卡同款骨架，2026-12-24 晚令
+                     「整理卡一起改成同款」拍板）：标题行+增加模型钮+卡片行容器 -->
+                <Grid Margin="0,12,0,0">
                   <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="340"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <ListBox x:Name="lstCleanup" Grid.Column="0" Height="100" Margin="0,0,12,0"/>
-                  <StackPanel Grid.Column="1" Margin="0,0,12,0">
-                    <ComboBox x:Name="poolCleanup" HorizontalAlignment="Stretch"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                      <Button x:Name="btnCleanupAdd" Content="＋ 勾入" Margin="0,0,8,0"/>
-                      <Button x:Name="btnCleanupDel" Content="✕ 移出"/>
-                    </StackPanel>
-                  </StackPanel>
-                  <StackPanel Grid.Column="2" VerticalAlignment="Top">
-                    <Button x:Name="btnCleanupUp" Content="▲ 上移" Margin="0,0,0,8"/>
-                    <Button x:Name="btnCleanupDown" Content="▼ 下移"/>
-                  </StackPanel>
+                  <TextBlock Grid.Column="0" Text="云端模型" FontSize="14" FontWeight="SemiBold"
+                             VerticalAlignment="Center"/>
+                  <Button x:Name="btnLlmAddModel" Grid.Column="1" Content="＋ 增加模型"/>
                 </Grid>
-                <TextBlock x:Name="cleanupStatus" Style="{StaticResource SubText}" Margin="0,12,0,0"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,6,0,0"
+                           Text="云端整理链（平台需在「模型配置」页填「整理模型」；列表序=兜底顺序，未勾入的平台不参与整理）"/>
+                <StackPanel x:Name="llmCloudList" Margin="0,8,0,0"/>
+                <TextBlock x:Name="cleanupStatus" Style="{StaticResource SubText}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
 
@@ -1676,85 +1659,184 @@ function Save-All([string]$why) {
     }
 }
 
-function New-ChainItem([string]$name, [string]$model) {
-    # 语音页列表行（12-24 主人令「平台下具体模型也要显示」）：Content=「平台 · 模型」，
-    # Tag=平台名——勾入/移出/KeepSel 一律按 Tag 认平台，SelLlm/SelAsr 仍存纯名，
-    # 显示格式改动不碰链名解析；模型空（不应发生，勾选态已按角色修剪）退纯名。
-    $it = New-Object System.Windows.Controls.ListBoxItem
-    $it.Content = if ($model -ne "") { "$name · $model" } else { $name }
-    $it.Tag = $name
-    return $it
+# ---- 云端链卡片行（2026-12-24 晚令卡化轮：语音页识别/整理两卡「云端模型」链
+#      改页3 平台卡同款单行卡——题=平台名 + 灰字副题「识别/整理 模型 · 超时Nms」
+#      〔Linux ChainList 同款〕+ 行内 ✕移出/▼下移/▲上移 MDL2 图标钮。度量照抄
+#      $PlatformCardXaml；每卡独立 Parse=独立 NameTree。数据层零变化=SelLlm/
+#      SelAsr 仍存纯平台名，Save-All 全套语义不动。旧 ListBox 行/候选池/KeepSel
+#      按名回选四件随撤）----
+$ChainRowXaml = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="#262626" BorderBrush="#3a3a3a" BorderThickness="1"
+        CornerRadius="6" Padding="14,10,12,12" Margin="0,0,0,10">
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*"/>
+      <ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+      <TextBlock x:Name="ttl" FontSize="14.5" FontWeight="SemiBold" Foreground="#f2f2f2"
+                 TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="sub" FontSize="12.5" Foreground="#9d9d9d" Margin="0,3,0,0"
+                 TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+      <Button x:Name="bDel" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+              Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="移出（清单保留）"/>
+      <Button x:Name="bDown" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+              Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="下移"/>
+      <Button x:Name="bUp" Content="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+              Width="32" Height="26" Padding="0" ToolTip="上移（链序=兜底顺序）"/>
+    </StackPanel>
+  </Grid>
+</Border>
+'@
+
+function Update-ChainCardSubtitle($c) {
+    # 题=平台名（空=「(未命名)」）；副题=「{识别|整理} {模型|?}」，超时非空再接
+    # 「 · 超时 Nms」（Linux ChainList.refresh 同款格式）
+    $spec = $Script:ChainRoles[$c.role]
+    $p = Find-Platform ([string]$c.nm)
+    $m = if ($p) { ([string]$p.($spec.model)).Trim() } else { "" }
+    $to = if ($p) { ([string]$p.($spec.timeout)).Trim() } else { "" }
+    $t = ([string]$c.nm).Trim()
+    $c.ttl.Text = if ($t -ne "") { $t } else { "(未命名)" }
+    $sub = "$($spec.label) " + $(if ($m -ne "") { $m } else { "?" })
+    if ($to -ne "") { $sub += " · 超时 ${to}ms" }
+    $c.sub.Text = $sub
 }
 
-function New-PoolItem([string]$name, [string]$model) {
-    # 候选池下拉项：同列表行口径（Tag=平台名，勾入按 Tag 取名）
-    $it = New-Object System.Windows.Controls.ComboBoxItem
-    $it.Content = if ($model -ne "") { "$name · $model" } else { $name }
-    $it.Tag = $name
-    return $it
-}
-
-function Get-SelTag($c) {
-    # 选中项的平台名（Tag；无 Tag 项/普通字符串项退原值）
-    $s = $c.SelectedItem
-    if ($null -eq $s) { return "" }
-    if ($s -is [System.Windows.Controls.ComboBoxItem] -or
-        $s -is [System.Windows.Controls.ListBoxItem]) {
-        $t = [string]$s.Tag
-        if ($t -ne "") { return $t }
-        return ([string]$s.Content)
+function New-ChainCard([string]$role, [string]$nm) {
+    # 构建单行卡：Parse→回填→挂三钮（Tag 携 role/nm/act，处理器只取
+    # $args[0].Tag 调脚本级函数——脚本块不捕获函数局部变量，页3 卡同款坑）
+    $b = [System.Windows.Markup.XamlReader]::Parse($ChainRowXaml)
+    $c = @{ role = $role; nm = $nm; border = $b
+            ttl = $b.FindName("ttl"); sub = $b.FindName("sub") }
+    foreach ($pair in @(@("bDel", "Remove"), @("bDown", "Down"), @("bUp", "Up"))) {
+        $btn = $b.FindName($pair[0])
+        $btn.Tag = @{ role = $role; nm = $nm; act = $pair[1] }
+        $btn.Add_Click({
+            $t = $args[0].Tag
+            switch ([string]$t.act) {
+                "Remove" { Remove-ChainRow ([string]$t.role) ([string]$t.nm) }
+                "Down"   { Move-ChainRow ([string]$t.role) ([string]$t.nm) 1 }
+                "Up"     { Move-ChainRow ([string]$t.role) ([string]$t.nm) (-1) }
+            }
+        })
     }
-    return ([string]$s)
+    Update-ChainCardSubtitle $c
+    return $c
 }
 
-function Get-ItemIndexByTag($lst, [string]$name) {
-    # KeepSel 恢复定位：行现带模型后缀，Items.IndexOf(名) 失效，按 Tag 找
-    for ($i = 0; $i -lt $lst.Items.Count; $i++) {
-        if (([string]$lst.Items[$i].Tag) -eq $name) { return $i }
+function Rebuild-ChainCards([string]$role) {
+    # 清容器 → 按链序建卡（Save-All→Sync-CloudUi 与初次加载共用；直枚举
+    # $Script: 变量=只读，引用取用口径见 ChainRoles 段注）
+    $list = $win.FindName($(if ($role -eq "asr") { "asrCloudList" } else { "llmCloudList" }))
+    $list.Children.Clear()
+    $Script:ChainCards[$role] = @()
+    if ($role -eq "asr") {
+        foreach ($nm in $Script:SelAsr) {
+            $c = New-ChainCard $role ([string]$nm)
+            $Script:ChainCards[$role] += ,$c
+            [void]$list.Children.Add($c.border)
+        }
+    } else {
+        foreach ($nm in $Script:SelLlm) {
+            $c = New-ChainCard $role ([string]$nm)
+            $Script:ChainCards[$role] += ,$c
+            [void]$list.Children.Add($c.border)
+        }
     }
-    return -1
+}
+
+function Move-ChainRow([string]$role, [string]$nm, [int]$delta) {
+    # 卡上 ▲▼：改勾选序 → Save-All（越界=不动不存，同页3 Swap-Rows 口径；
+    # 直写 $Script: 变量=引用取用口径见 ChainRoles 段注）
+    if ($role -eq "asr") {
+        $i = $Script:SelAsr.IndexOf($nm)
+        if ($i -lt 0) { return }
+        $j = $i + $delta
+        if ($j -lt 0 -or $j -ge $Script:SelAsr.Count) { return }
+        Move-Sel $Script:SelAsr $i $j
+    } else {
+        $i = $Script:SelLlm.IndexOf($nm)
+        if ($i -lt 0) { return }
+        $j = $i + $delta
+        if ($j -lt 0 -or $j -ge $Script:SelLlm.Count) { return }
+        Move-Sel $Script:SelLlm $i $j
+    }
+    $why = if ($role -eq "asr") { "云端识别链顺序已调整" } else { "云端整理链顺序已调整" }
+    $null = Save-All $why
+}
+
+function Remove-ChainRow([string]$role, [string]$nm) {
+    # 卡上 ✕：移出勾选（清单保留）→ Save-All
+    if ($role -eq "asr") {
+        if (-not $Script:SelAsr.Contains($nm)) { return }
+        $Script:SelAsr.Remove($nm)
+    } else {
+        if (-not $Script:SelLlm.Contains($nm)) { return }
+        $Script:SelLlm.Remove($nm)
+    }
+    $null = Save-All "「$nm」已移出云端$($Script:ChainRoles[$role].label)链（清单保留）"
+}
+
+function Join-ChainPlatform([string]$role, [string]$nm) {
+    # 「云端模型」标题行「＋ 增加模型」弹菜单点选 → 勾入链尾（原「＋勾入」
+    # 同款逻辑换容器；SelAsr/SelLlm 存纯平台名不变）
+    if ($nm -eq "") { return }
+    if ($role -eq "asr") {
+        if ($Script:SelAsr.Contains($nm)) { return }
+        [void]$Script:SelAsr.Add($nm)
+    } else {
+        if ($Script:SelLlm.Contains($nm)) { return }
+        [void]$Script:SelLlm.Add($nm)
+    }
+    $null = Save-All "「$nm」已勾入云端$($Script:ChainRoles[$role].label)链"
+}
+
+function New-ChainCandidateMenu([string]$role) {
+    # 候选菜单（只建不开，AutoSaveTest/ProbeDlg 直测项数）：候选=清单中带对应
+    # 角色模型、未勾入（Get-ChainCandidates 现取）；空候选=禁用项提示
+    $menu = New-Object System.Windows.Controls.ContextMenu
+    $cands = Get-ChainCandidates $role
+    $zh = $Script:ChainRoles[$role].label
+    if ($cands.Count -eq 0) {
+        $mi = New-Object System.Windows.Controls.MenuItem
+        $mi.Header = "无可增加——先在「模型配置」页为平台填「$zh模型」"
+        $mi.IsEnabled = $false
+        [void]$menu.Items.Add($mi)
+    } else {
+        foreach ($cn in $cands) {
+            $p = Find-Platform $cn
+            $m = if ($p) { ([string]$p.($Script:ChainRoles[$role].model)).Trim() } else { "" }
+            $mi = New-Object System.Windows.Controls.MenuItem
+            $mi.Header = if ($m -ne "") { "$cn · $m" } else { $cn }
+            $mi.Tag = @{ role = $role; nm = $cn }
+            $mi.Add_Click({
+                $t = $args[0].Tag
+                Join-ChainPlatform ([string]$t.role) ([string]$t.nm)
+            })
+            [void]$menu.Items.Add($mi)
+        }
+    }
+    return $menu
+}
+
+function Show-ChainCandidateMenu([string]$role, $btn) {
+    $menu = New-ChainCandidateMenu $role
+    $menu.PlacementTarget = $btn
+    $menu.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
+    $menu.IsOpen = $true
 }
 
 function Sync-CloudUi {
-    # 「语音」页 识别/整理 列表与整理候选池（池=清单中具备整理模型、未勾入的
-    # 平台；识别侧候选改由「＋ 增加模型」弹菜单现取=Get-AsrCandidates，
-    # 2026-12-24 晚令池下拉撤除）；行/池项=「平台 · 模型」（12-24 主人令），
-    # 平台名进 Tag
-    $Script:ComboSyncing = $true
-    $lstCleanup = $win.FindName("lstCleanup")
-    $poolCleanup = $win.FindName("poolCleanup")
-    $lstAsr = $win.FindName("lstAsr")
-    $lstCleanup.Items.Clear()
-    foreach ($nm in $Script:SelLlm) {
-        $p = Find-Platform $nm
-        $m = if ($p) { ([string]$p.llm_model).Trim() } else { "" }
-        [void]$lstCleanup.Items.Add((New-ChainItem $nm $m))
-    }
-    $poolCleanup.Items.Clear()
-    foreach ($r in $Script:Registry) {
-        if ((Has-LlmRole $r) -and -not ($Script:SelLlm -contains ([string]$r.name).Trim())) {
-            [void]$poolCleanup.Items.Add((New-PoolItem ([string]$r.name).Trim() ([string]$r.llm_model).Trim()))
-        }
-    }
-    $lstAsr.Items.Clear()
-    foreach ($nm in $Script:SelAsr) {
-        $p = Find-Platform $nm
-        $m = if ($p) { ([string]$p.asr_model).Trim() } else { "" }
-        [void]$lstAsr.Items.Add((New-ChainItem $nm $m))
-    }
-    # 保留选中（▲▼/勾入后重建列表不丢焦点——WinForms 轮实锤坑，同款修法；
-    # 行带模型后改按 Tag 定位）
-    if ($Script:KeepSelLlm -ne "") {
-        $i = Get-ItemIndexByTag $lstCleanup $Script:KeepSelLlm
-        if ($i -ge 0) { $lstCleanup.SelectedIndex = $i }
-        $Script:KeepSelLlm = ""
-    }
-    if ($Script:KeepSelAsr -ne "") {
-        $i = Get-ItemIndexByTag $lstAsr $Script:KeepSelAsr
-        if ($i -ge 0) { $lstAsr.SelectedIndex = $i }
-        $Script:KeepSelAsr = ""
-    }
-    $Script:ComboSyncing = $false
+    # 「语音」页 识别/整理 两卡卡片行重建（2026-12-24 晚令卡化轮：链行=页3
+    # 平台卡同款单行卡，Rebuild-ChainCards 双角色共用；数据层零变化——
+    # SelLlm/SelAsr 仍存纯平台名；旧列表重建+KeepSel 按名回选随撤）
+    Rebuild-ChainCards "llm"
+    Rebuild-ChainCards "asr"
     Update-CleanupStatus
     Update-AsrCloudStatus
 }
@@ -2114,103 +2196,15 @@ $win.FindName("asrTimeoutInc").Add_Click({
     $win.FindName("asrLocalTimeout").Text = "$([Math]::Min(120000, $v + 500))"
 })
 
-# ---- 语音页 识别/整理 列表 勾入/移出/排序（改动即存；KeepSel 按 Tag 定位不丢）----
-function Join-AsrPlatform([string]$nm) {
-    # 「云端模型」标题行「＋ 增加模型」弹菜单点选 → 勾入链（原候选池下拉+
-    # 「＋勾入」同款逻辑，2026-12-24 晚令换容器；SelAsr 存纯平台名不变）
-    if ($nm -eq "") { return }
-    [void]$Script:SelAsr.Add($nm)
-    $Script:KeepSelAsr = $nm
-    $null = Save-All "「$nm」已勾入云端识别链"
-}
+# ---- 语音页 识别/整理 两卡「云端模型」标题行「＋ 增加模型」（2026-12-24 晚令
+#      卡化轮：点弹候选菜单勾入链；行内 ✕▲▼ 由 New-ChainCard 挂线=Remove/
+#      Move-ChainRow，链行操作全部经 Save-All 改动即存。旧九钮处理器与
+#      Join-AsrPlatform 随卡化撤除）----
 $win.FindName("btnAsrAddModel").Add_Click({
-    # 候选=清单中带识别模型、未勾入（Get-AsrCandidates 现取）；空候选=禁用项提示
-    $menu = New-Object System.Windows.Controls.ContextMenu
-    $cands = Get-AsrCandidates
-    if ($cands.Count -eq 0) {
-        $mi = New-Object System.Windows.Controls.MenuItem
-        $mi.Header = "无可增加——先在「模型配置」页为平台填「识别模型」"
-        $mi.IsEnabled = $false
-        [void]$menu.Items.Add($mi)
-    } else {
-        foreach ($cn in $cands) {
-            $p = Find-Platform $cn
-            $m = if ($p) { ([string]$p.asr_model).Trim() } else { "" }
-            $mi = New-Object System.Windows.Controls.MenuItem
-            $mi.Header = if ($m -ne "") { "$cn · $m" } else { $cn }
-            $mi.Tag = $cn
-            $mi.Add_Click({ Join-AsrPlatform ([string]$this.Tag) })
-            [void]$menu.Items.Add($mi)
-        }
-    }
-    $btn = $win.FindName("btnAsrAddModel")
-    $menu.PlacementTarget = $btn
-    $menu.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
-    $menu.IsOpen = $true
+    Show-ChainCandidateMenu "asr" $args[0]
 })
-$win.FindName("btnAsrDel").Add_Click({
-    $lstAsr = $win.FindName("lstAsr")
-    $nm = Get-SelTag $lstAsr
-    if ($nm -eq "") { return }
-    $idx = $lstAsr.SelectedIndex
-    $Script:SelAsr.Remove($nm)
-    $remain = @($Script:SelAsr)
-    $Script:KeepSelAsr = $(if ($remain.Count -gt 0) { $remain[[Math]::Min($idx, $remain.Count - 1)] } else { "" })
-    $null = Save-All "「$nm」已移出云端识别链（清单保留）"
-})
-$win.FindName("btnAsrUp").Add_Click({
-    $lstAsr = $win.FindName("lstAsr")
-    $idx = $lstAsr.SelectedIndex
-    if ($idx -lt 0) { return }
-    $nm = [string]$Script:SelAsr[$idx]
-    Move-Sel $Script:SelAsr $idx ($idx - 1)
-    $Script:KeepSelAsr = $nm
-    $null = Save-All "云端识别链顺序已调整"
-})
-$win.FindName("btnAsrDown").Add_Click({
-    $lstAsr = $win.FindName("lstAsr")
-    $idx = $lstAsr.SelectedIndex
-    if ($idx -lt 0) { return }
-    $nm = [string]$Script:SelAsr[$idx]
-    Move-Sel $Script:SelAsr $idx ($idx + 1)
-    $Script:KeepSelAsr = $nm
-    $null = Save-All "云端识别链顺序已调整"
-})
-
-$win.FindName("btnCleanupAdd").Add_Click({
-    $nm = Get-SelTag $win.FindName("poolCleanup")
-    if ($nm -eq "") { return }
-    [void]$Script:SelLlm.Add($nm)
-    $Script:KeepSelLlm = $nm
-    $null = Save-All "「$nm」已勾入云端整理链"
-})
-$win.FindName("btnCleanupDel").Add_Click({
-    $lstCleanup = $win.FindName("lstCleanup")
-    $nm = Get-SelTag $lstCleanup
-    if ($nm -eq "") { return }
-    $idx = $lstCleanup.SelectedIndex
-    $Script:SelLlm.Remove($nm)
-    $remain = @($Script:SelLlm)
-    $Script:KeepSelLlm = $(if ($remain.Count -gt 0) { $remain[[Math]::Min($idx, $remain.Count - 1)] } else { "" })
-    $null = Save-All "「$nm」已移出云端整理链（清单保留）"
-})
-$win.FindName("btnCleanupUp").Add_Click({
-    $lstCleanup = $win.FindName("lstCleanup")
-    $idx = $lstCleanup.SelectedIndex
-    if ($idx -lt 0) { return }
-    $nm = [string]$Script:SelLlm[$idx]
-    Move-Sel $Script:SelLlm $idx ($idx - 1)
-    $Script:KeepSelLlm = $nm
-    $null = Save-All "整理链顺序已调整"
-})
-$win.FindName("btnCleanupDown").Add_Click({
-    $lstCleanup = $win.FindName("lstCleanup")
-    $idx = $lstCleanup.SelectedIndex
-    if ($idx -lt 0) { return }
-    $nm = [string]$Script:SelLlm[$idx]
-    Move-Sel $Script:SelLlm $idx ($idx + 1)
-    $Script:KeepSelLlm = $nm
-    $null = Save-All "整理链顺序已调整"
+$win.FindName("btnLlmAddModel").Add_Click({
+    Show-ChainCandidateMenu "llm" $args[0]
 })
 
 # ---- 页3 云端平台卡（2026-12-24 主人令「取消本地模型，仅保留云端模型；界面按
@@ -2807,6 +2801,49 @@ if ($AutoSaveTest) {
     $null = Save-All "reorder-probe"
     $llm3 = Read-ConfFile $Script:LlmChainPath
     $ok = $ok -and ($llm3.Count -eq 1) -and ($llm3[0].name -eq "DeepSeek")
+    # ③b 卡片行真点击路径（2026-12-24 晚令卡化轮）：RaiseEvent 模拟真点击
+    # （卡上 ▲/▼/✕ 与候选菜单项），断言勾选序、链文件与卡片三方同步。
+    # 现状态：SelLlm=[DeepSeek]、SelAsr=[MiMo]；给 DeepSeek 补识别模型入识别链
+    $Script:Rows[1].asr_model = "asr2"
+    [void]$Script:SelAsr.Add("DeepSeek")
+    $null = Save-All "probe-chain-cards"
+    Rebuild-ChainCards "asr"; Rebuild-ChainCards "llm"
+    $cards = $Script:ChainCards["asr"]
+    $ok3b = ($cards.Count -eq 2) -and
+            ($cards[0].ttl.Text -eq "MiMo") -and
+            ($cards[0].sub.Text -eq "识别 asr1 · 超时 6000ms") -and
+            ($cards[1].ttl.Text -eq "DeepSeek") -and
+            ($cards[1].sub.Text -eq "识别 asr2") -and
+            (($Script:ChainCards["llm"] | ForEach-Object { $_.ttl.Text }) -join "," -eq "DeepSeek")
+    $click = { param($ctrl) $ctrl.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Button]::ClickEvent))) }
+    & $click $cards[1].border.FindName("bUp")     # 末行上移 → [DeepSeek,MiMo]
+    $asr4 = Read-ConfFile $Script:AsrChainPath
+    $ok3b = $ok3b -and ((@($Script:SelAsr) -join ",") -eq "DeepSeek,MiMo") -and
+            ($asr4.Count -eq 2) -and ($asr4[0].name -eq "DeepSeek") -and
+            ($Script:ChainCards["asr"][0].ttl.Text -eq "DeepSeek")
+    & $click $Script:ChainCards["asr"][0].border.FindName("bUp")   # 首行上移=越界不动
+    $ok3b = $ok3b -and ((@($Script:SelAsr) -join ",") -eq "DeepSeek,MiMo")
+    & $click $Script:ChainCards["asr"][0].border.FindName("bDown") # 下移回原序
+    $ok3b = $ok3b -and ((@($Script:SelAsr) -join ",") -eq "MiMo,DeepSeek")
+    & $click $Script:ChainCards["asr"][1].border.FindName("bDel")  # 移出 DeepSeek
+    $asr5 = Read-ConfFile $Script:AsrChainPath
+    $ok3b = $ok3b -and ((@($Script:SelAsr) -join ",") -eq "MiMo") -and
+            ($asr5.Count -eq 1) -and ($Script:ChainCards["asr"].Count -eq 1)
+    # 候选菜单真点击：识别候选=[DeepSeek]（带 asr2、未勾）→ 菜单项勾回；
+    # 整理侧候选=[MiMo]（m1、未勾）→ 勾入并卡上 ▲ 提到首
+    $menuA = New-ChainCandidateMenu "asr"
+    $ok3b = $ok3b -and ($menuA.Items.Count -eq 1)
+    $menuA.Items[0].RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.MenuItem]::ClickEvent)))
+    $ok3b = $ok3b -and ((@($Script:SelAsr) -join ",") -eq "MiMo,DeepSeek")
+    $menuL = New-ChainCandidateMenu "llm"
+    $ok3b = $ok3b -and ($menuL.Items.Count -eq 1)
+    $menuL.Items[0].RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.MenuItem]::ClickEvent)))
+    $ok3b = $ok3b -and ((@($Script:SelLlm) -join ",") -eq "DeepSeek,MiMo")
+    & $click $Script:ChainCards["llm"][1].border.FindName("bUp")   # 整理卡 MiMo 提首
+    $llm6 = Read-ConfFile $Script:LlmChainPath
+    $ok3b = $ok3b -and ((@($Script:SelLlm) -join ",") -eq "MiMo,DeepSeek") -and
+            ($llm6.Count -eq 2) -and ($llm6[0].name -eq "MiMo")
+    $ok = $ok -and $ok3b
     # ④ voice.json 回读（探针路径）+ local_asr 开关（2026-12-22 拍板）：
     #    写开关不影响 model；切模型保留开关现值
     Write-VoiceJsonFlag $true
@@ -2827,13 +2864,14 @@ if ($AutoSaveTest) {
     $Script:LlmChainPath = $origL; $Script:AsrChainPath = $origA
     $Script:RegistryPath = $origR; $Script:VoiceJsonPath = $origV
     if ($ok -and $vOk -and $rejected -and $keptExternal) {
-        Write-Host "AutoSaveTest: PASS（迁移合并 + 清单保存 + 双链生成 + 排序/移出 + voice.json + 外部守卫）"; $win.Close(); exit 0
+        Write-Host "AutoSaveTest: PASS（迁移合并 + 清单保存 + 双链生成 + 排序/移出 + 卡片行真点击 + voice.json + 外部守卫）"; $win.Close(); exit 0
     }
-    Write-Host "AutoSaveTest: FAIL（reg=$ok vjson=$vOk rejected=$rejected keptExternal=$keptExternal）"; $win.Close(); exit 1
+    Write-Host "AutoSaveTest: FAIL（reg=$ok vjson=$vOk rejected=$rejected keptExternal=$keptExternal chainCards=$ok3b）"; $win.Close(); exit 1
 }
 
 # ---- 无 UI 平台模板对话框探针：构建不显示，核四项下拉 + 副标题/开关联动 +
-#      语音页（编号撤除/列表行带模型/本地状态端点组；12-24 主人令）
+#      语音页（编号撤除/云端链卡片行/候选菜单/本地状态端点组；12-24 主人令，
+#      同日晚卡化轮改断言）
 #      （同 Linux 无头探针口径；XAML 语法错在此即炸，不必实机开）----
 if ($ProbeDlg) {
     $okD = $true
@@ -2879,25 +2917,47 @@ if ($ProbeDlg) {
                ($null -eq $win.FindName("closeBtn")) -and
                ($null -ne $win.FindName("platformList")) -and
                ($null -ne $win.FindName("addBtn"))
-        # 语音页（12-24 主人令）：编号撤除；识别/整理列表行「平台 · 模型」
-        # （Tag=平台名，与清单平台对得上）；同日晚令卡片重构=卡题「语音识别」、
-        # 云端模型标题+「＋ 增加模型」钮在位、旧候选池/勾入钮/模型下拉/detail 撤除、
-        # 本地端点组（端点框有值、超时为数字、PID/本地模型只读）与折叠联动
+        # 语音页（12-24 主人令）：编号撤除；卡题「语音识别」；同日晚令卡化轮=
+        # 云端链改页3 同款卡片行（两容器/两钮/两分隔线在位、卡片数=勾选数、
+        # 题=平台名对得上清单、副题「{识别|整理} 模型」起头、行内三钮 Tag 齐、
+        # 候选菜单项数=候选数）；旧十一控件撤除；本地端点组与折叠联动
         $okD = $okD -and ((($win.FindName("asrTitle").Text) +
-                           ($win.FindName("cleanupTitle").Text) +
                            ($win.FindName("commitTitle").Text)) -notmatch "[①②③]")
         $okD = $okD -and (($win.FindName("asrTitle").Text) -eq "语音识别")
-        foreach ($lst in @($win.FindName("lstAsr"), $win.FindName("lstCleanup"))) {
-            foreach ($it in $lst.Items) {
-                $okD = $okD -and ($null -ne (Find-Platform ([string]$it.Tag))) -and
-                       (([string]$it.Content).StartsWith(([string]$it.Tag) + " · "))
-            }
+        $okD = $okD -and (([string]$win.FindName("cleanupTitle").Text) -eq "语音输入整理（口语转书面）")
+        $okD = $okD -and ($null -ne $win.FindName("asrCloudList")) -and
+               ($null -ne $win.FindName("llmCloudList")) -and
+               ($null -ne $win.FindName("btnAsrAddModel")) -and
+               ($null -ne $win.FindName("btnLlmAddModel")) -and
+               ($null -ne $win.FindName("asrCloudSep")) -and
+               ($null -ne $win.FindName("llmCloudSep"))
+        foreach ($old in @("lstAsr", "lstCleanup", "poolCleanup", "btnAsrAdd", "btnAsrUp",
+                           "btnAsrDown", "btnAsrDel", "btnCleanupAdd", "btnCleanupDel",
+                           "btnCleanupUp", "btnCleanupDown", "poolAsr", "btnAsrAdd",
+                           "asrLocalDetail", "asrCombo")) {
+            $okD = $okD -and ($null -eq $win.FindName($old))
         }
-        $okD = $okD -and ($null -ne $win.FindName("btnAsrAddModel")) -and
-               ($null -eq $win.FindName("poolAsr")) -and
-               ($null -eq $win.FindName("btnAsrAdd")) -and
-               ($null -eq $win.FindName("asrLocalDetail")) -and
-               ($null -eq $win.FindName("asrCombo"))
+        foreach ($role in @("asr", "llm")) {
+            $cards = $Script:ChainCards[$role]
+            $sel = if ($role -eq "asr") { $Script:SelAsr } else { $Script:SelLlm }
+            $okD = $okD -and ($cards.Count -eq $sel.Count)
+            $zh = $Script:ChainRoles[$role].label
+            foreach ($c in $cards) {
+                $p = Find-Platform ([string]$c.nm)
+                $okD = $okD -and ($null -ne $p) -and
+                       (($c.ttl.Text) -eq (([string]$c.nm).Trim())) -and
+                       (([string]$c.sub.Text).StartsWith("$zh " + ([string]$p.($Script:ChainRoles[$role].model)).Trim()))
+                foreach ($bn in @("bDel", "bUp", "bDown")) {
+                    $b0 = $c.border.FindName($bn)
+                    $okD = $okD -and ($null -ne $b0) -and ($null -ne $b0.Tag) -and
+                           ((([string]$b0.ToolTip)).Length -gt 0)
+                }
+            }
+            $cands = Get-ChainCandidates $role
+            $menu = New-ChainCandidateMenu $role
+            $want = if ($cands.Count -eq 0) { 1 } else { $cands.Count }
+            $okD = $okD -and ($menu.Items.Count -eq $want)
+        }
         $okD = $okD -and ($null -ne $win.FindName("asrLocalTitle")) -and
                ($null -ne $win.FindName("asrLocalRows")) -and
                ($null -ne $win.FindName("asrLocalUrl")) -and
@@ -2956,7 +3016,7 @@ if ($ProbeDlg) {
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }
-    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/行带模型/云端模型组/本地折叠端点组）"; $win.Close(); exit 0 }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除 + 语音页编号撤除/云端链卡片行/候选菜单/本地折叠端点组）"; $win.Close(); exit 0 }
     Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 
