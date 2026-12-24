@@ -1278,7 +1278,7 @@ $xamlStr = @'
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}" Text="本地端点"/>
                 <TextBlock Style="{StaticResource SubText}"
-                           Text="模型/PID = 自动识别只读（PID 含监听者名，一眼分辨 SSH 隧道还是本地模型）；模型留空语义 = 请求体不带 model（本地 llama-server 口径，手填改 local-llm.conf）；超时 0 = 留空（服务端默认 250ms）。"/>
+                           Text="超时 0 = 留空（服务端默认 250ms）。"/>
                 <Grid Margin="0,14,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="150"/>
