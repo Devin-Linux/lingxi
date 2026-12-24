@@ -711,7 +711,11 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def move_platform(self, prow: PlatformRow, delta: int):
         reg = self.store.registry
-        idx = reg.index(prow.row)
+        # 按 dict 对象身份定位（normalize_rows_inplace 保证行引用永不失联）；
+        # list.index 按值相等会命中同内容重复平台的第一行=移错行。
+        idx = next((i for i, r in enumerate(reg) if r is prow.row), -1)
+        if idx < 0:
+            return
         new = max(0, min(len(reg) - 1, idx + delta))
         if new == idx:
             return
@@ -735,8 +739,10 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _delete_confirmed(self, prow: PlatformRow):
         name = prow.row.get("name", "").strip()
-        if prow.row in self.store.registry:
-            self.store.registry.remove(prow.row)
+        # 身份定位删除（同 move_platform：值相等会错删同内容首行）
+        idx = next((i for i, r in enumerate(self.store.registry) if r is prow.row), -1)
+        if idx >= 0:
+            del self.store.registry[idx]
         for sel in (self.store.sel_llm, self.store.sel_asr):
             for nm in list(sel):
                 if nm == name:

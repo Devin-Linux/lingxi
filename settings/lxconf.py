@@ -285,6 +285,19 @@ def normalize_row(r: dict) -> dict:
     return out
 
 
+def normalize_rows_inplace(rows: list[dict]) -> None:
+    """原位规范化：**不得替换 dict 对象**（2026-12-24 主人实机「新增平台后输入
+    不保存、上移全消失」根因）。界面行（lingxi-settings PlatformRow.row）持有
+    registry 里同一 dict 的引用；save_all 曾用「registry = [normalize_row(r) …]」
+    整表换新对象 → 行引用失联：此后界面编辑写进失联副本永不落盘（界面看着已改、
+    盘上还是旧值），move_platform 按内容 index 匹配失配抛 ValueError。清空重填
+    保持身份，写盘/勾选/移动全部继续命中同一对象。"""
+    for r in rows:
+        n = normalize_row(r)
+        r.clear()
+        r.update(n)
+
+
 def find_platform(reg: list[dict], sec: str = "", name: str = "", url: str = "") -> Optional[dict]:
     """合并键 = 节名 → 名称 → 地址（Linux 细化；win 只按名称）。"""
     sec, name, url = sec.strip(), name.strip(), url.strip()
@@ -432,7 +445,7 @@ def save_all(paths: Paths, store: Store, why: str = "") -> tuple[bool, list[str]
     bad = extra_error(store.registry)
     if bad:
         return False, [bad]
-    store.registry = [normalize_row(r) for r in store.registry]
+    normalize_rows_inplace(store.registry)
     save_conf_file(paths.cloud_models, store.registry, REG_HEADER)
     store.mtimes["models"] = getmtime(paths.cloud_models)
     warns = prune_sel(store)

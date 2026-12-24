@@ -221,6 +221,37 @@ class TestSaveAll(unittest.TestCase):
         self.assertIn("灵犀输入法设置", self.p.cloud_llm.read_text(encoding="utf-8"),
                       "生成链带生成器头注释")
 
+    def test_save_preserves_row_object_identity(self):
+        """回归（2026-12-24 主人实机「新增平台后输入不保存、上移全消失」）：
+        save_all 曾用「registry = [normalize_row(r) …]」整表换新 dict → GUI 行
+        （PlatformRow.row）引用失联。行对象必须跨保存保持身份。"""
+        before = list(self.store.registry)
+        ok, warns = save_all(self.p, self.store, "identity-probe")
+        self.assertTrue(ok, warns)
+        self.assertEqual(len(before), len(self.store.registry))
+        self.assertTrue(all(a is b for a, b in zip(before, self.store.registry)),
+                        "保存后 registry 行 dict 必须仍是原对象（normalize 原位）")
+
+    def test_gui_edit_after_save_reaches_disk(self):
+        """复刻主人操作序列：新增平台→保存→在行引用上输入配置→去抖保存→上移。
+        修复前：输入值写进失联副本永不落盘 + reg.index 按值失配抛 ValueError。"""
+        reg = self.store.registry
+        reg.append(conf_row(sec="新平台", name="新平台"))
+        ui_row = reg[-1]  # PlatformRow.row 持有的引用（rebuild 后不再更换）
+        ok, _ = save_all(self.p, self.store, "新增平台")
+        self.assertTrue(ok)
+        ui_row["url"] = "https://n.example/x"
+        ui_row["llm_model"] = "np-1"
+        ui_row["key"] = "sk-np"
+        ok, _ = save_all(self.p, self.store, "清单已更新")  # 500ms 去抖等价物
+        self.assertTrue(ok)
+        disk = read_conf_file(self.p.cloud_models)
+        self.assertEqual(disk[-1]["url"], "https://n.example/x", "保存后的行编辑必须落盘")
+        self.assertEqual(disk[-1]["llm_model"], "np-1")
+        self.assertEqual(disk[-1]["key"], "sk-np")
+        idx = next((i for i, r in enumerate(reg) if r is ui_row), -1)
+        self.assertEqual(idx, len(reg) - 1, "行引用仍在注册表内（上移按身份可定位）")
+
     def test_reorder_and_unselect_regen(self):
         move_sel(self.store.sel_llm, 1, 0)
         self.store.sel_llm.remove("MiMo")
