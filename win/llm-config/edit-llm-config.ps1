@@ -1277,8 +1277,6 @@ $xamlStr = @'
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}" Text="本地端点"/>
-                <TextBlock Style="{StaticResource SubText}"
-                           Text="超时 0 = 留空（服务端默认 250ms）。"/>
                 <Grid Margin="0,14,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="150"/>
@@ -1304,6 +1302,8 @@ $xamlStr = @'
                     <Button x:Name="rerankTimeoutInc" Content="＋" Width="32" Padding="0" Margin="6,0,0,0"/>
                   </StackPanel>
                 </Grid>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
+                           Text="超时 0 = 留空（服务端默认 250ms）。"/>
               </StackPanel>
             </Border>
 
