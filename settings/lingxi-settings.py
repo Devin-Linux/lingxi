@@ -571,7 +571,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---- 页4 模型配置 ----
     def _page_models(self) -> Gtk.Widget:
-        self.cloud_group = Adw.PreferencesGroup(title="云端模型")
+        self.cloud_group = Adw.PreferencesGroup(title="模型配置")
         add_btn = Gtk.Button(label="＋ 新增平台")
         add_btn.add_css_class("flat")
         add_btn.connect("clicked", self._on_add_platform)
