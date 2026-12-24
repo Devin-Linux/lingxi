@@ -1343,8 +1343,6 @@ $xamlStr = @'
                   <Button x:Name="addBtn" Grid.Column="1" Content="＋ 新增平台"
                           HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,2,0,0"
-                           Text="按平台一张卡（同一平台可同时提供整理与识别模型）。「整理模型」「识别模型」各填各的，填了再到「语音」页①② 勾入并排序才实际使用；KEY 明文存于本机清单文件。"/>
                 <StackPanel x:Name="platformList" Margin="0,12,0,0"/>
               </StackPanel>
             </Border>
