@@ -82,18 +82,17 @@ class ChainList(Gtk.Box):
         self.append(self.status)
 
     @property
-    def sel(self) -> list[str]:
+    def sel(self) -> list[dict]:
+        """勾选态=平台 dict 引用列表（lxconf.Store 同一份对象；名称只作显示，
+        改名不掉链）。"""
         return self.win.store.sel_llm if self.role == "llm" else self.win.store.sel_asr
 
     def refresh(self):
         self._syncing = True
         for child in list(self.listbox):
             self.listbox.remove(child)
-        zh = "整理" if self.role == "llm" else "识别"
-        for name in self.sel:
-            p = lxconf.find_platform(self.win.store.registry, name=name)
-            if p is None:
-                continue
+        for p in self.sel:
+            name = (p["name"] or "").strip() or "(未命名)"
             row = Adw.ActionRow(title=name)
             if self.role == "llm":
                 row.set_subtitle(f"整理 {p['llm_model'] or '?'}"
@@ -102,35 +101,35 @@ class ChainList(Gtk.Box):
                 row.set_subtitle(f"识别 {p['asr_model'] or '?'}"
                                  + (f" · 超时 {p['asr_timeout']}ms" if p["asr_timeout"] else ""))
             row.add_suffix(_icon_btn("go-up-symbolic", "上移",
-                                     lambda _b, n=name: self._move(n, -1)))
+                                     lambda _b, pr=p: self._move(pr, -1)))
             row.add_suffix(_icon_btn("go-down-symbolic", "下移",
-                                     lambda _b, n=name: self._move(n, +1)))
+                                     lambda _b, pr=p: self._move(pr, +1)))
             row.add_suffix(_icon_btn("user-trash-symbolic", "移出（清单保留）",
-                                     lambda _b, n=name: self._remove(n)))
+                                     lambda _b, pr=p: self._remove(pr)))
             self.listbox.append(row)
-        sel_set = set(self.sel)
         field = "llm_model" if self.role == "llm" else "asr_model"
         self.pool_model.splice(0, self.pool_model.get_n_items(), [])
         for p in self.win.store.registry:
-            if p[field].strip() and p["name"].strip() not in sel_set:
-                self.pool_model.append(p["name"].strip())
+            if p[field].strip() and not any(s is p for s in self.sel):
+                self.pool_model.append((p["name"] or "").strip())
         self._syncing = False
         self._update_status()
 
     def _update_status(self):
+        names = [(p["name"] or "").strip() or "(未命名)" for p in self.sel]
         if self.role == "llm":
-            if not self.sel:
+            if not names:
                 self.status.set_text("⚠ 未勾选任何整理平台——整理无云端可用（建议至少勾入一个）")
-            elif len(self.sel) == 1:
-                self.status.set_text(f"首选 = {self.sel[0]}（无兜底；超时各按清单「整理超时」列）")
+            elif len(names) == 1:
+                self.status.set_text(f"首选 = {names[0]}（无兜底；超时各按清单「整理超时」列）")
             else:
-                self.status.set_text(f"首选 = {self.sel[0]}；兜底 = " + " → ".join(self.sel[1:])
+                self.status.set_text(f"首选 = {names[0]}；兜底 = " + " → ".join(names[1:])
                                      + "（超时各按清单「整理超时」列）")
         else:
-            if not self.sel:
+            if not names:
                 self.status.set_text("云端识别链为空——转写只靠本地识别（默认开）；本地失败时该段转写失败")
             else:
-                self.status.set_text("云端识别链 = " + " → ".join(self.sel)
+                self.status.set_text("云端识别链 = " + " → ".join(names)
                                      + "（本地开启且失败或录音>60s 时按序兜底）")
 
     def _save_and_refresh(self, why: str):
@@ -145,19 +144,22 @@ class ChainList(Gtk.Box):
         if item is None:
             return
         name = item.get_string()
-        self.sel.append(name)
+        p = lxconf.find_platform(self.win.store.registry, name=name)
+        if p is None:
+            return
+        self.sel.append(p)  # 勾入=存引用，改名/调序自动跟随
         zh = "整理" if self.role == "llm" else "识别"
         self._save_and_refresh(f"「{name}」已勾入{zh}链")
 
-    def _remove(self, name: str):
-        if name in self.sel:
-            self.sel.remove(name)
+    def _remove(self, p: dict):
+        name = (p["name"] or "").strip() or "(未命名)"
+        self.sel[:] = [x for x in self.sel if x is not p]
         self._save_and_refresh(f"「{name}」已移出链（清单保留）")
 
-    def _move(self, name: str, delta: int):
-        if name not in self.sel:
+    def _move(self, p: dict, delta: int):
+        idx = next((i for i, x in enumerate(self.sel) if x is p), -1)
+        if idx < 0:
             return
-        idx = self.sel.index(name)
         lxconf.move_sel(self.sel, idx, idx + delta)
         self._save_and_refresh("链顺序已调整")
 
@@ -744,9 +746,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         if idx >= 0:
             del self.store.registry[idx]
         for sel in (self.store.sel_llm, self.store.sel_asr):
-            for nm in list(sel):
-                if nm == name:
-                    sel.remove(nm)
+            sel[:] = [x for x in sel if x is not prow.row]  # 勾选存引用：按身份清
         self.save(f"已删除平台「{name}」")
         self.rebuild_platforms()
         self.chain_llm.refresh()

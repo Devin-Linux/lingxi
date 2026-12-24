@@ -29,6 +29,11 @@ from lxconf import (Paths, conf_row, chain_rows, extra_error, find_platform,
                     write_addon_keys, write_local_llm)
 
 
+def sel_names(sels) -> list[str]:
+    """勾选态（平台 dict 引用列表）→ 名称投影（断言用）。"""
+    return [(p["name"] or "").strip() for p in sels]
+
+
 def make_paths(root: Path) -> Paths:
     cfg = root / "config"
     data = root / "data"
@@ -148,8 +153,8 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(local["llm_model"], lxconf.LOCAL_MODEL_PLACEHOLDER)
         self.assertEqual(local["url"], "http://127.0.0.1:8080")
         # 勾选态 = 原链节序
-        self.assertEqual(store.sel_llm, ["MiMo", "DeepSeek", "本地4B"])
-        self.assertEqual(store.sel_asr, ["MiMo"])
+        self.assertEqual(sel_names(store.sel_llm), ["MiMo", "DeepSeek", "本地4B"])
+        self.assertEqual(sel_names(store.sel_asr), ["MiMo"])
         self.assertTrue(store.migrated)
         # 清单已落盘
         self.assertTrue(self.p.cloud_models.exists())
@@ -181,8 +186,8 @@ class TestMigration(unittest.TestCase):
         p = find_platform(store.registry, sec="外部新平台")
         self.assertIsNotNone(p, "链上清单没有的平台按原文导入")
         self.assertEqual(p["llm_model"], "nm")
-        self.assertIn("外部新平台", store.sel_llm)
-        self.assertEqual(store.sel_asr, ["MiMo"])
+        self.assertIn("外部新平台", sel_names(store.sel_llm))
+        self.assertEqual(sel_names(store.sel_asr), ["MiMo"])
 
 
 class TestSaveAll(unittest.TestCase):
@@ -252,9 +257,26 @@ class TestSaveAll(unittest.TestCase):
         idx = next((i for i, r in enumerate(reg) if r is ui_row), -1)
         self.assertEqual(idx, len(reg) - 1, "行引用仍在注册表内（上移按身份可定位）")
 
+    def test_rename_keeps_selections(self):
+        """回归（2026-12-24 主人实机「改名后语音失效」）：勾选曾按名称记账，
+        MiMo 改名即被静默移出两链——识别链清空（语音本地识别=0 时语音直接
+        不可用）、整理链丢首选。改按对象身份记账后：改名不触发修剪、两链
+        原样保留，链随新名重生成且模型列不变。"""
+        self.store.registry[0]["name"] = "MiMo Coding Plan"
+        ok, warns = save_all(self.p, self.store, "改名")
+        self.assertTrue(ok, warns)
+        self.assertEqual(warns, [], "改名不得触发勾选修剪")
+        self.assertEqual(sel_names(self.store.sel_llm), ["MiMo Coding Plan", "DeepSeek"])
+        self.assertEqual(sel_names(self.store.sel_asr), ["MiMo Coding Plan"])
+        asr = read_conf_file(self.p.cloud_asr)
+        self.assertEqual([r["name"] for r in asr], ["MiMo Coding Plan"])
+        self.assertEqual(asr[0]["model"], "asr1", "识别模型列不随改名变化")
+        llm = read_conf_file(self.p.cloud_llm)
+        self.assertEqual([r["name"] for r in llm], ["MiMo Coding Plan", "DeepSeek"])
+
     def test_reorder_and_unselect_regen(self):
         move_sel(self.store.sel_llm, 1, 0)
-        self.store.sel_llm.remove("MiMo")
+        self.store.sel_llm[:] = [p for p in self.store.sel_llm if p["name"] != "MiMo"]
         ok, _ = save_all(self.p, self.store)
         self.assertTrue(ok)
         llm = read_conf_file(self.p.cloud_llm)
@@ -262,15 +284,15 @@ class TestSaveAll(unittest.TestCase):
 
     def test_prune_when_role_cleared(self):
         self.store.registry[1]["asr_model"] = ""  # DeepSeek 本无识别模型——先勾入再修剪
-        self.store.sel_asr.append("DeepSeek")
+        self.store.sel_asr.append(self.store.registry[1])
         warns = prune_sel(self.store)
         self.assertEqual(len(warns), 1)
-        self.assertNotIn("DeepSeek", self.store.sel_asr)
+        self.assertNotIn("DeepSeek", sel_names(self.store.sel_asr))
         # 清空 MiMo 整理模型 → 整理勾选被移出
         self.store.registry[0]["llm_model"] = ""
         warns2 = prune_sel(self.store)
         self.assertEqual(len(warns2), 1)
-        self.assertNotIn("MiMo", self.store.sel_llm)
+        self.assertNotIn("MiMo", sel_names(self.store.sel_llm))
 
     def test_bad_extra_refuses_save(self):
         self.store.registry[0]["extra"] = "not-json"

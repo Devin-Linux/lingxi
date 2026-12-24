@@ -316,11 +316,13 @@ def find_platform(reg: list[dict], sec: str = "", name: str = "", url: str = "")
     return None
 
 
-def _absorb_chain_rows(reg: list[dict], rows: list[dict], role: str) -> list[tuple[dict, str]]:
+def _absorb_chain_rows(reg: list[dict], rows: list[dict], role: str) -> list[dict]:
     """把一条链的行收进清单：已有平台按 节名→名称→地址 合并角色列（地址/key/extra
     以先到者为准，win 同款）；缺失则导入新平台（外部手改链的收编点）。整理链
-    「模型」留空的节（本地 llama）→ 占位 local 保留勾选。返回 [(行, 平台名)]。"""
-    out: list[tuple[dict, str]] = []
+    「模型」留空的节（本地 llama）→ 占位 local 保留勾选。返回平台 dict 引用
+    （勾选态按对象身份记账——2026-12-24 修复：曾按名称记账，改名即静默掉链，
+    MiMo 改名后识别链被清空=语音不可用、整理链丢首选）。"""
+    out: list[dict] = []
     for r in rows:
         sec, name, url = r["sec"].strip(), r["name"].strip(), r["url"].strip()
         if not name or not url:
@@ -337,15 +339,15 @@ def _absorb_chain_rows(reg: list[dict], rows: list[dict], role: str) -> list[tup
             p["llm_model"], p["llm_timeout"] = model, r["timeout"].strip()
         else:
             p["asr_model"], p["asr_timeout"] = model, r["timeout"].strip()
-        out.append((r, p["name"].strip()))
+        out.append(p)
     return out
 
 
 @dataclass
 class Store:
     registry: list[dict]
-    sel_llm: list[str]
-    sel_asr: list[str]
+    sel_llm: list[dict]
+    sel_asr: list[dict]
     mtimes: dict
     migrated: bool = False
 
@@ -353,14 +355,14 @@ class Store:
 def load_all(paths: Paths, *, migrate_write: bool) -> Store:
     """装载清单+勾选态。清单缺失/无角色列（旧格式）→ 从两条链重建（只进内存；
     migrate_write=True 时把清单落盘——**只写清单、不动两链**，两链到界面首次
-    保存才重生成，迁移零行为变化）。勾选态恒=现链节序；链上清单没有的平台
-    按原文导入。"""
+    保存才重生成，迁移零行为变化）。勾选态恒=现链节序（存平台 dict 引用，
+    名称只作显示）；链上清单没有的平台按原文导入。"""
     reg_rows = read_conf_file(paths.cloud_models)
     new_format = any(has_llm_role(r) or has_asr_role(r) for r in reg_rows)
     registry = reg_rows if new_format else []
     migrated = not new_format
-    sel_llm = [ident for _, ident in _absorb_chain_rows(registry, read_conf_file(paths.cloud_llm), "llm")]
-    sel_asr = [ident for _, ident in _absorb_chain_rows(registry, read_conf_file(paths.cloud_asr), "asr")]
+    sel_llm = _absorb_chain_rows(registry, read_conf_file(paths.cloud_llm), "llm")
+    sel_asr = _absorb_chain_rows(registry, read_conf_file(paths.cloud_asr), "asr")
     mtimes = {"models": getmtime(paths.cloud_models), "llm": getmtime(paths.cloud_llm),
               "asr": getmtime(paths.cloud_asr)}
     if migrated and migrate_write:
@@ -395,15 +397,18 @@ def extra_error(registry: list[dict]) -> Optional[str]:
 
 
 def prune_sel(store: Store) -> list[str]:
-    """勾选态修剪：平台不在清单或对应角色模型已清空 → 自动移出（返回提示）。"""
+    """勾选态修剪：平台对应角色模型已清空 → 自动移出（返回提示）。勾选存
+    平台 dict 引用，与清单天然同步（改名/调序不掉链）；唯一移出条件=角色
+    模型被清空。"""
     warns: list[str] = []
     for attr, field, zh in (("sel_llm", "llm_model", "整理"), ("sel_asr", "asr_model", "识别")):
-        sels: list[str] = getattr(store, attr)
-        for nm in list(sels):
-            p = find_platform(store.registry, name=nm)
-            if p is None or not p[field].strip():
+        sels: list[dict] = getattr(store, attr)
+        kept = [p for p in sels if p[field].strip()]
+        for p in sels:
+            if not p[field].strip():
+                nm = (p["name"] or "").strip() or "(未命名)"
                 warns.append(f"{zh}勾选「{nm}」的平台已无{zh}模型，自动移出")
-                sels.remove(nm)
+        sels[:] = kept
     return warns
 
 
@@ -417,13 +422,11 @@ def move_sel(sels: list[str], idx: int, new_idx: int) -> None:
 
 
 def chain_rows(store: Store, role: str) -> list[dict]:
-    """按勾选序生成一条服务链的行（整理链带 extra；识别链不带）。"""
+    """按勾选序生成一条服务链的行（整理链带 extra；识别链不带）。勾选存
+    平台 dict 引用，直接取角色列——名称是显示标签，改了名链照常生成。"""
     rows = []
     sels = store.sel_llm if role == "llm" else store.sel_asr
-    for nm in sels:
-        p = find_platform(store.registry, name=nm)
-        if p is None:
-            continue
+    for p in sels:
         if role == "llm":
             if not has_llm_role(p):
                 continue
@@ -986,8 +989,9 @@ def dry_run_report(paths: Paths, env: Optional[dict[str, str]] = None) -> str:
         out.append(f"  {i:2d}. " + "  ".join(cols))
     out.append("")
     out.append("== 勾选（保存时按此序生成服务链）==")
-    out.append("  整理链: " + (" → ".join(store.sel_llm) if store.sel_llm else "（空）"))
-    out.append("  识别链: " + (" → ".join(store.sel_asr) if store.sel_asr else "（空）"))
+    fmt = lambda sels: (" → ".join((p["name"] or "").strip() for p in sels) if sels else "（空）")
+    out.append("  整理链: " + fmt(store.sel_llm))
+    out.append("  识别链: " + fmt(store.sel_asr))
     out.append("")
     llm = read_local_llm(paths)
     out.append("== 逐键重排（local-llm.conf 首节）==")
