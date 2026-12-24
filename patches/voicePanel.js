@@ -147,9 +147,11 @@ export class LingxiVoicePanel {
         this._recRow.add_child(this._hint);
 
         // 整理/错误文字卡（win 12-21 纯文字卡）：识别中… 小字 + 转写大字折行
-        // （错误卡隐藏小字、单行红字 ✗ + 原因）。
-        this._card = new St.BoxLayout({
-            style_class: 'lingxi-capsule-card', vertical: true});
+        // （错误卡隐藏小字、单行红字 ✗ + 原因）。卡片皮肤 class（含 padding
+        // 10px）只挂 _panel（_applySkin 动态换），这里**不能再挂**——双 class
+        // =双 padding：diag 实机数 card 分配高 24、label 起点再 +10 → 文本
+        // 中心偏下面板中点 8px（12-24 主人截图「识别中偏下」根因）。
+        this._card = new St.BoxLayout({vertical: true});
         this._cardLabel = new St.Label({
             style_class: 'lingxi-capsule-label', text: '识别中…'});
         this._text = new St.Label({style_class: 'lingxi-capsule-text', text: ''});
