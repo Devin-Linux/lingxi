@@ -190,16 +190,16 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
   总开关 `local_asr`（voice.json 布尔，缺=关；env `LINGXI_VOICE_ASR_SERVER_URL`
   显式设置视为手动开启）——关=两处自启都不拉起、`_server_env` 也不注入
   ASR URL（转写直走云端识别链，零本地试探等待）；开=原行为恢复。
-  开关唯一 UI 入口=配置编辑器页3「本地识别」开关（开=写 true+拉起就绪，
-  关=写 false+停服）。**Linux 同语义开关在「灵犀输入法设置」模型配置页**
-  （2026-12-24 起：写 input.conf「语音本地识别」+ 经官方脚本
+  开关 UI 入口已随 2026-12-24 撤页3 本地卡退出设置=Linux 同款（voice.json
+  `local_asr` 归脚本/手改；**Linux 同语义开关在「灵犀输入法设置」语音页**
+  ：写 input.conf「语音本地识别」+ 经官方脚本
   `lingxi-whisper-server` 启停；:9081 归设置界面，桌面「灵犀语音LLM」开关并存）。
   **模型路径两端同款优先级**（env `LINGXI_VOICE_ASR_MODEL`
   > `voice.json` 的 model > 默认 large-v3-turbo；win 侧 2026-12-21 起由
-  ime_lingxi 现读 voice.json——配置编辑器切模型（语音页① 或页3「语音识别」
-  下拉，同源联动、选择即存）写它；服务运行中自动重启 whisper-server，
-  未运行仅存配置不拉起（默认关拍板，启停只归页3 开关），重启/换机后选择
-  不回退；切模型保留 local_asr 现值）。
+  ime_lingxi 现读 voice.json——配置编辑器切模型（语音页① 下拉，选择即存）
+  写它；服务运行中自动重启 whisper-server，
+  未运行仅存配置不拉起（默认关拍板，启停不入设置=2026-12-24 同 Linux），
+  重启/换机后选择不回退；切模型保留 local_asr 现值）。
   总开关开 + exe+模型齐备才注入
   `LINGXI_VOICE_ASR_SERVER_URL`——缺一即 ≤60s 直接云端链（win 退化态）。
   挂了不自救：转写失败自动落云端链（与 Linux 停服语义一致），下次登录/IME

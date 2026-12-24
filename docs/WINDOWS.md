@@ -31,11 +31,17 @@
   `test_logic` 离线仿真全绿（241 checks，含 12-09 复核轮 Ctrl+Shift 和弦/
   idle 收窗 5 例、同日晚 #31 tid 拆分回归 8 例）+ e2e 隔离联调双模式全绿 + 实机手测（win 侧口径见
   FEATURES §1）
-- 最近一批：12-24 **语音缺省直投拍板落地（两端）+ 编辑窗转可选 + 编辑器三页化
+- 最近一批：12-24 **win 模型配置页卡化（主人令「取消本地模型，仅保留云端模型；
+  界面按 Linux」）**——页3 本地两族卡整撤（llama/whisper 启停与「浏览…」退出
+  设置=Linux A31 同款；whisper 模型选择收敛语音页①）、云端网格改 Linux
+  PlatformRow 同款平台卡列表（卡头 名称+整理·识别副题+删除/测试/下移/上移/
+  展开五钮，展开 8 字段+KEY 遮蔽眼睛；数据层零变化）、卡题改「模型配置」
+  （详见 §9 当日条目）；此前 12-24 **语音缺省直投拍板落地（两端）+ 编辑窗转可选 + 编辑器三页化
   + 编辑窗自适应重构 + 胶囊「识别中」居中**（详见 §9 当日条目）；此前 12-22
   **本地 ASR 默认关拍板落地（win 侧门控）**——prewarm 顺带
   拉起与 HKCU Run 开机自启收进 `voice.json` `local_asr` 总开关（缺=关，
-  编辑器页3 开关写；关=不注入 ASR URL 转写直走云端，开=原自启恢复），
+  编辑器页3 开关写〔12-24 晚该开关随本地卡撤出设置，标志归脚本/手改〕；
+  关=不注入 ASR URL 转写直走云端，开=原自启恢复），
   test_logic +11 例；此前 12-08 **A24 win 语音恢复 + 两端触发键改双击左 Ctrl**（本地
   whisper.cpp Vulkan 核显版 ~~常驻~~ `:9081`（12-22 起 local_asr 开关门控，默认不自启）+ 云端 `mimo-v2.5-asr` + server 静音自动停
   VAD `rms / 32768.0` 量纲归一修复 + 两端左 Ctrl 三边界对齐，实机验收通过）；
@@ -1024,3 +1030,30 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
 - **2026-12-24 配置编辑器八轮（主人实机反馈）**：「语音」页① 云端识别链
   列表框高度 100→64（放两项——识别模型 1~2 个够用）；② 整理链列表框保持
   100 三行（现役勾了三个平台，主人明示不缩）。AutoSaveTest PASS，重新部署。
+- **2026-12-24 win 模型配置页卡化轮（主人令「取消本地模型，仅保留云端模型；
+  界面按 Linux」，附 Linux 端截图）**：①**本地两族卡整撤**——llama.cpp
+  状态+「开/关」（12-24 早间轮接回的唯一启停入口）与 whisper 模型下拉+状态+
+  开关+「浏览…」任意 ggml 全部退出设置=Linux A31「设置不夺权」同款哲学
+  （llama 拉起归 `%USERPROFILE%\models\llama-cpp\start-llama-server.cmd`；
+  whisper 模型选择收敛语音页① 下拉一处〔voice.json 同一把钥匙〕、
+  `local_asr` 自启标志归脚本/手改；**勿重提**）；连带撤 Get-LlamaRunning/
+  Wait-LlamaReady/LlamaDir 死件与页3 whisper 探测块。②**云端网格→平台卡
+  列表**——DataGrid 撤除（连 DataGrid 系样式），改 Linux
+  `settings/lingxi-settings.py` PlatformRow 同款：每平台一张可折叠卡（子卡
+  XAML 每卡独立 Parse 挂进主窗树=隐式深色样式生效），折叠头=名称+「整理 X ·
+  识别 Y」副题（未配置角色=「未配置任何角色模型」），卡头五钮=删除/测试整理口/
+  下移/上移/展开（MDL2 字形，顺序同 Linux 截图），点卡头空白=同展开；
+  展开 8 字段=名称/地址〔完整请求路径〕/API KEY〔PasswordBox 圆点遮蔽+眼睛
+  MDL2 E7B3 显隐明文〕/整理模型/整理超时/识别模型/识别超时/扩展参数 JSON，
+  标签文案与 Linux FIELDS 逐字同源。③**数据层零变化**——仍是 `$Script:Rows`
+  行对象 + Save-All 全套（清单 .bak/外部修改守卫/双链生成/Prune-Sel），卡编辑
+  框 TextChanged/PasswordChanged 即回写行对象，500ms 去抖落盘（Linux
+  debounced_save 同款节奏）；Collect-RegistryFromRows 数据源 grid.Items→
+  `$Script:Rows`；事件一律 `$args[0].Tag` 携带本卡引用（PS 脚本块不捕获函数
+  局部变量的既有坑）。④卡题「云端模型」→**「模型配置」**（主人令）。「云端
+  识别链为空」页脚文案同步去页3 开关提法。⑤探针同步扩：ProbeDlg +页3 本地
+  五控件/grid 确已撤断言 + **卡编辑回写核**（播种行→建卡→改字段/KEY/眼睛
+  互切断言行对象回写与副题刷新；保存去抖 timer 掐掉=零盘风险）；
+  `LINGXI_CONFIG_EXPAND=1` 首卡展开目检钩子（同 LINGXI_CONFIG_TAB 口径）。
+  SelfTest/AutoSaveTest/ProbeDlg 全绿 + 截图目检（折叠/展开两态对齐 Linux），
+  重新部署。

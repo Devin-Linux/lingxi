@@ -176,13 +176,23 @@
   （含 whisper/llama 启停「桌面快捷方式」旧提法改机外模型控制台）。同日追加
   **win 逐键重排页对齐轮**（主人令「参考 Linux 端的界面设置」+同日追加「模型
   按端口自动识别」「PID 段分辨 SSH/本地」）：编辑器页1 改 Linux 同款两卡——
-  「状态」单行（:8080 运行态，5s 定时探测；启停归页3 开关=A31 同哲学）+
+  「状态」单行（:8080 运行态，5s 定时探测；启停不入设置=A31 同哲学）+
   「本地端点」地址/超时可编辑、模型/PID=只读自动识别（local-llm.conf 首节
   〔LINGXI_LOCAL_LLM_CHAIN 覆盖同 server〕；模型 conf 现值优先=手填仍生效、
   留空=请求体不带 model +灰字展示 /v1/models 现役名；PID=本机进程或端口
   监听者名〔如 ssh=隧道〕；600ms 去抖、超时 0=留空=服务端默认 250ms）；页1
   「开/关 本地进程」撤，页3「开/关」接回（实勘 WPF 重写以来两 llama 开关
   按钮均未挂接=Toggle-Llama 零调用点，一并修复）；SelfTest/ProbeDlg 同步扩。
+  同日追加**win 模型配置页卡化轮**（主人令「取消本地模型，仅保留云端模型；
+  界面按 Linux」）：页3 本地两族卡（llama/whisper 状态+开关+「浏览…」）整撤
+  〔llama 拉起归 start-llama-server.cmd、whisper 模型选择收敛页2①、
+  voice.json `local_asr` 标志归脚本/手改=A31 同款哲学，勿重提〕；云端网格
+  改 **PlatformRow 同款平台卡列表**（折叠头 名称+「整理·识别」副题+卡头
+  删除/测试/下移/上移/展开五钮；展开 8 字段=名称/地址/API KEY〔遮蔽+眼睛〕/
+  整理模型/整理超时/识别模型/识别超时/扩展参数；500ms 去抖改动即存，数据层
+  $Script:Rows+Save-All 全套语义零变化）；「云端模型」卡题随主人令改
+  「模型配置」；SelfTest/AutoSaveTest/ProbeDlg 全绿（ProbeDlg +页3 卡化/
+  本地撤除断言 +卡编辑回写核）。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
   input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮

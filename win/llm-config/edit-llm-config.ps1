@@ -4,7 +4,7 @@
 #   深色主题（主人 UI 配色拍板黑色系）+ 圆角/深色标题栏走系统；窗口可拉伸。
 #   三页版（2026-12-24 主人令：原「大模型」页按功能拆分——语音是一个整体功能）：
 #   页1「逐键重排」= 状态行（「:8080 · 运行中/未运行」单行，5s 定时探测——
-#     启停归页3 开关，Linux A31「不夺权」同哲学）+ 本地端点（local-llm.conf
+#     启停不入设置=Linux A31「不夺权」同哲学）+ 本地端点（local-llm.conf
 #     首节 地址/超时可编辑、模型/PID=只读自动识别〔模型 conf 现值优先，手填改
 #     文件；PID 报本机进程或端口监听者=一眼分辨 SSH 隧道/本地模型〕，server
 #     每次调用现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」
@@ -12,9 +12,15 @@
 #   页2「语音」= ① 语音识别 / ② 语音输入整理 / ③ 上屏方式（直接上屏=缺省，
 #     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
 #     server 热重载，保存即生效）；
-#   页3「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）；
-#     「＋新增平台」= 平台模板对话框（2026-12-24 主人拍板：MiMo/GLM/DeepSeek
-#     三平台固定参数内置，贴一个 key 即用；值与 Linux settings/lxconf.py 同源）。
+#   页3「模型配置」= 云端平台卡列表（2026-12-24 主人令「取消本地模型，仅保留
+#     云端模型；界面按 Linux」对齐 settings/lingxi-settings.py PlatformRow 同款：
+#     卡头 名称+整理·识别副题 / 删除·测试·下移·上移·展开五钮，展开 8 字段
+#     名称/地址/API KEY(遮蔽+眼睛)/整理模型/整理超时/识别模型/识别超时/扩展参数，
+#     500ms 去抖改动即存；本地模型卡撤除=llama/whisper 启停与「浏览」退出设置
+#     〔Linux 同款哲学：llama 拉起归 start-llama-server.cmd，whisper 模型选择走
+#     语音页①、自启/拉起归脚本，勿重提〕；「＋新增平台」= 平台模板对话框
+#     （2026-12-24 主人拍板：MiMo/GLM/DeepSeek 三平台固定参数内置，贴一个 key
+#     即用；值与 Linux settings/lxconf.py 同源））。
 # 数据流（清单/使用分离，2026-12-21 二/三轮定案，逻辑层零变化）：
 #   清单 = %LOCALAPPDATA%\lingxi\cloud-models.conf（编辑器私有，按平台一行：
 #     地址/key/extra 共用，整理模型/整理超时、识别模型/识别超时按角色分列；
@@ -22,11 +28,11 @@
 #     现读服务链：整理序→cloud-llm.conf（模型/超时取整理列，extra 随行）、
 #     识别序→cloud-asr.conf（取识别列，extra 不进识别链）。未勾选留清单不进链；
 #     旧格式清单自动从两链重建+同名合并（行为零变化）。
-#   语音页①/页3「语音识别」下拉 = voice.json（env > voice.json > 默认，与 Linux
-#     同款）；两框同源联动，选择即存：服务运行中→重启生效；未运行→仅保存
-#     （不拉起，页3 开关管启停）；语音页 服务未运行时框内显示「当前本地模型未
-#     运行」提示（2026-12-22 主人令）；「浏览…」在页3（任意 ggml），语音页① 只
-#     做选择（2026-12-23 主人令）。
+#   语音页①「本地模型」下拉 = voice.json（env > voice.json > 默认，与 Linux
+#     同款）；选择即存：服务运行中→重启生效；未运行→仅保存（不拉起）；服务
+#     未运行时框内显示「当前本地模型未运行」提示（2026-12-22 主人令）。
+#     〔2026-12-24 主人令：页3「语音识别」下拉与「浏览…」随本地模型卡撤除，
+#     whisper 模型选择收敛语音页① 一处。〕
 #   逐键级仅本地可行（2026-11-22 实测定案）不变；端点可配、模型自动识别（Linux
 #     同款 local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、
 #     超时 0=留空=服务端默认 250ms）；win 1.7B 仍常驻 :8080 = A9 唯一消费方。语音
@@ -51,7 +57,6 @@ $Script:InputConfPath = Join-Path $env:LOCALAPPDATA "lingxi\input.conf"
 $Script:LocalLlmPath = if ($env:LINGXI_LOCAL_LLM_CHAIN) { $env:LINGXI_LOCAL_LLM_CHAIN }
                        else { Join-Path $env:LOCALAPPDATA "lingxi\local-llm.conf" }
 $Script:WhisperDir = Join-Path $env:LOCALAPPDATA "lingxi\voice\whisper"
-$Script:LlamaDir = Join-Path $env:USERPROFILE "models\llama-cpp"
 $Script:WhisperExe = Join-Path $Script:WhisperDir "bin\whisper-server.exe"
 $Script:WhisperModelsDir = Join-Path $Script:WhisperDir "models"
 $Script:WhisperLog = Join-Path $Script:WhisperDir "whisper-server.log"
@@ -392,7 +397,7 @@ function Prune-Sel {
     return ,$warn
 }
 
-# ---- voice.json（语音页① 本地识别模型 + 页3 本地识别总开关）----
+# ---- voice.json（语音页① 本地识别模型 + local_asr 自启标志）----
 function Read-VoiceJson {
     # voice.json 的 model 字段（空串 = 未设）。文件须无 BOM（ime_lingxi.py
     # 以 encoding="utf-8" 读，BOM 会让 json.load 抛错静默落默认模型）。
@@ -423,7 +428,8 @@ function Write-VoiceJson([string]$model) {
 }
 
 function Write-VoiceJsonFlag([bool]$on) {
-    # 只改 local_asr，model 保留现值（页3 本地识别总开关写这里）
+    # 只改 local_asr，model 保留现值（编辑器 UI 入口已随 2026-12-24 本地卡撤除，
+    # AutoSaveTest 探针与外部脚本仍用）
     $dir = Split-Path $Script:VoiceJsonPath
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $json = ConvertTo-Json @{ model = (Read-VoiceJson); local_asr = $on } -Compress
@@ -577,7 +583,7 @@ function Get-LlamaStatus {
     # :8080 只读状态（lxconf.llama_status 同款：/health + /v1/models 取现役
     # 模型名；PID=Get-Process llama-server；listener=端口监听者进程名——
     # 无本机 llama 进程而端口在听 = 隧道/远端形态，主人 12-24 令据此展示区分。
-    # 启停归页3 开关，此处不碰进程）
+    # 此处不碰进程；启停已随页3 本地卡撤出设置=Linux 同款不夺权）
     $base = Get-LlamaBaseUrl
     $res = @{ running = $false; model = ""; pid = ""; url = $base; listener = "" }
     try {
@@ -682,20 +688,9 @@ function Test-Endpoint([hashtable]$p) {
     }
 }
 
-# ---- 本地进程探活/拉起（两族：llama.cpp :8080 / whisper :9081）----
-
-function Get-LlamaRunning { return [bool](Get-Process llama-server -ErrorAction SilentlyContinue) }
-
-function Wait-LlamaReady([int]$seconds) {
-    for ($i = 0; $i -lt $seconds; $i++) {
-        try {
-            $r = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 2
-            if ($r.StatusCode -eq 200) { return $true }
-        } catch { }
-        Start-Sleep -Seconds 1
-    }
-    return $false
-}
+# ---- 本地进程探活/拉起（whisper :9081。llama 探活拉起件随 2026-12-24 本地
+#      模型卡撤除：Get-LlamaRunning/Wait-LlamaReady/LlamaDir 已删，llama 状态
+#      只读走 Get-LlamaStatus，拉起归 start-llama-server.cmd〔勿重提〕）----
 
 function Get-WhisperRunning { return [bool](Get-Process whisper-server -ErrorAction SilentlyContinue) }
 
@@ -1189,68 +1184,6 @@ $xamlStr = @'
       </Setter>
     </Style>
 
-    <Style TargetType="DataGrid">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource InputBorder}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="RowBackground" Value="Transparent"/>
-      <Setter Property="AlternatingRowBackground" Value="#262626"/>
-      <Setter Property="GridLinesVisibility" Value="Horizontal"/>
-      <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource Line}"/>
-      <Setter Property="HeadersVisibility" Value="Column"/>
-      <Setter Property="CanUserAddRows" Value="False"/>
-      <Setter Property="CanUserDeleteRows" Value="False"/>
-      <Setter Property="AutoGenerateColumns" Value="False"/>
-      <Setter Property="FontSize" Value="13"/>
-      <Setter Property="RowHeight" Value="36"/>
-      <Setter Property="SelectionUnit" Value="FullRow"/>
-    </Style>
-    <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
-      <Setter Property="Background" Value="#262626"/>
-      <Setter Property="Padding" Value="8,8"/>
-      <Setter Property="FontSize" Value="12.5"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="DataGridColumnHeader">
-            <Border Background="{TemplateBinding Background}" BorderBrush="{StaticResource Line}"
-                    BorderThickness="0,0,1,1" Padding="{TemplateBinding Padding}">
-              <ContentPresenter VerticalAlignment="Center"/>
-            </Border>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style TargetType="DataGridCell">
-      <Setter Property="Background" Value="Transparent"/>
-      <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Padding" Value="6,0"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="DataGridCell">
-            <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
-              <ContentPresenter VerticalAlignment="Center"/>
-            </Border>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-      <Style.Triggers>
-        <Trigger Property="IsSelected" Value="True">
-          <Setter Property="Background" Value="#123c58"/>
-          <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-        </Trigger>
-      </Style.Triggers>
-    </Style>
-    <Style x:Key="DgCell" TargetType="TextBlock">
-      <Setter Property="Foreground" Value="{StaticResource Fg}"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-    </Style>
-    <Style x:Key="DgEdit" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-      <Setter Property="Padding" Value="4,3"/>
-      <Setter Property="BorderThickness" Value="1"/>
-    </Style>
   </Window.Resources>
 
   <Grid>
@@ -1400,67 +1333,22 @@ $xamlStr = @'
 
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}" Text="本地模型"/>
                 <Grid>
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <TextBlock x:Name="localLlamaRow" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="localLlamaBtn" Grid.Column="1" Content="开/关"/>
+                  <TextBlock Grid.Column="0" Style="{StaticResource CardTitle}" Margin="0"
+                             VerticalAlignment="Center" Text="模型配置"/>
+                  <Button x:Name="addBtn" Grid.Column="1" Content="＋ 新增平台"
+                          HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
-                <Grid Margin="0,10,0,0">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="320"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBlock Grid.Column="0" Text="语音识别" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <ComboBox x:Name="whisperCombo" Grid.Column="1" Width="320" HorizontalAlignment="Left"/>
-                  <TextBlock x:Name="localWhisperRow" Grid.Column="2" VerticalAlignment="Center" TextWrapping="Wrap" Margin="20,0,12,0"/>
-                  <StackPanel Grid.Column="3" Orientation="Horizontal">
-                    <Button x:Name="whisperBrowse" Content="浏览…" Margin="0,0,8,0"/>
-                    <Button x:Name="localWhisperBtn" Content="开/关"/>
-                  </StackPanel>
-                </Grid>
-              </StackPanel>
-            </Border>
-
-            <Border Style="{StaticResource CardBox}">
-              <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}"
-                           Text="云端模型（按平台一行——同一平台可同时提供整理模型与识别模型，如 MiMo）"/>
-                <DataGrid x:Name="grid" Height="300">
-                  <DataGrid.Columns>
-                    <DataGridTextColumn Header="平台" Binding="{Binding name}" Width="110"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="整理模型" Binding="{Binding llm_model}" Width="130"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="整理超时ms" Binding="{Binding llm_timeout}" Width="86"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="识别模型" Binding="{Binding asr_model}" Width="130"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="识别超时ms" Binding="{Binding asr_timeout}" Width="86"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="地址（完整请求路径）" Binding="{Binding url}" Width="*"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="API KEY" Binding="{Binding key}" Width="150"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                    <DataGridTextColumn Header="扩展参数(JSON)" Binding="{Binding extra}" Width="130"
-                                        ElementStyle="{StaticResource DgCell}" EditingElementStyle="{StaticResource DgEdit}"/>
-                  </DataGrid.Columns>
-                </DataGrid>
-                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                  <Button x:Name="upBtn" Content="▲ 上移（清单序）" Margin="0,0,8,0"/>
-                  <Button x:Name="downBtn" Content="▼ 下移" Margin="0,0,8,0"/>
-                  <Button x:Name="addBtn" Content="＋ 新增平台" Margin="0,0,8,0"/>
-                  <Button x:Name="delBtn" Content="✕ 删除选中行" Margin="0,0,8,0"/>
-                  <Button x:Name="testBtn" Content="测试整理口" Margin="0,0,8,0"/>
+                <TextBlock Style="{StaticResource SubText}" Margin="0,2,0,0"
+                           Text="按平台一张卡（同一平台可同时提供整理与识别模型）。「整理模型」「识别模型」各填各的，填了再到「语音」页①② 勾入并排序才实际使用；KEY 明文存于本机清单文件。"/>
+                <StackPanel x:Name="platformList" Margin="0,12,0,0"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                   <Button x:Name="closeBtn" Content="关闭"/>
                 </StackPanel>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,12,0,0"
-                           Text="「整理模型」「识别模型」各填各的（留空=该平台不参与该功能），填了再到「语音」页①② 勾入并排序才实际使用。KEY 明文存于本机清单文件；超时空白=服务端默认；extra=并入整理请求体的单行 JSON（识别链不注入）。"/>
               </StackPanel>
             </Border>
 
@@ -1539,7 +1427,6 @@ public static class IconFix {
     $win.Add_SourceInitialized($sendIcons)
     $win.Add_Loaded($sendIcons)
 }
-$grid = $win.FindName("grid")
 
 $Script:BrOk = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0x6c,0xcb,0x5f)
 $Script:BrErr = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0xff,0x8a,0x8a)
@@ -1553,15 +1440,17 @@ function Set-Status([string]$msg, [bool]$err) {
 }
 
 function Collect-RegistryFromRows {
+    # 2026-12-24 页3 平台卡化：数据源从 grid.Items 改 $Script:Rows（卡编辑框
+    # TextChanged 即回写行对象，保存路径不看 UI）
     $rows = @()
-    for ($i = 0; $i -lt $grid.Items.Count; $i++) {
-        $r = $grid.Items[$i]
+    for ($i = 0; $i -lt $Script:Rows.Count; $i++) {
+        $r = $Script:Rows[$i]
         $extraRaw = ([string]$r.extra).Trim()
         if ($extraRaw -ne "") {
             # 非法 JSON 拒绝写盘（server 端宽容忽略，但编辑器不替主人吞错误）
             try { $null = ConvertFrom-Json $extraRaw }
             catch {
-                Set-Status "第 $($i+1) 行 extra 不是合法 JSON，已暂缓保存：$extraRaw" $true
+                Set-Status "平台「$(([string]$r.name).Trim())」extra 不是合法 JSON，已暂缓保存：$extraRaw" $true
                 return $null
             }
         }
@@ -1584,7 +1473,6 @@ function Save-All([string]$why) {
             Set-Status "清单(cloud-models.conf)在外部被修改，已放弃本次覆盖（请关闭编辑器重新打开以加载新值）" $true
             return $false
         }
-        if ($grid.IsEditing) { $grid.CommitEdit() }
         $rows = Collect-RegistryFromRows
         if ($null -eq $rows) { return $false }
         $Script:Registry = $rows
@@ -1672,7 +1560,7 @@ function Update-CleanupStatus {
 function Update-AsrCloudStatus {
     $asrCloudStatus = $win.FindName("asrCloudStatus")
     if ($Script:SelAsr.Count -eq 0) {
-        $asrCloudStatus.Text = "云端识别链为空——转写只靠本地识别（默认关，页3「本地识别」开关开启）；未开启或 whisper 失败时该段转写失败（可勾入带识别模型的平台兜底）"
+        $asrCloudStatus.Text = "云端识别链为空——转写只靠本地识别（未开启或 whisper 失败时该段转写失败；可勾入带识别模型的平台兜底）"
         return
     }
     $asrCloudStatus.Text = "云端识别链 = " + (($Script:SelAsr) -join " → ") + "（识别默认走云端；本地开启且失败或录音>60s 时按序兜底）"
@@ -1696,106 +1584,59 @@ function Combo-SelectedItem($cb) {
 }
 
 function Sync-WhisperCombos([switch]$NotRunningHint) {
-    # 语音页① 与页3「语音识别」两处下拉同源同步（=models 目录 *.bin 按名排序 +
-    # 清单外当前模型绝对路径）；-NotRunningHint 且服务未运行时，语音页① 框选中项
-    # 显示「当前本地模型未运行」（禁用项，仅提示不可选；2026-12-22 主人令）。
-    # 选择即存路径不带本开关，避免刚选好的模型立刻被提示覆盖。
+    # 语音页①「本地模型」下拉同步（=models 目录 *.bin 按名排序 + 清单外当前
+    # 模型绝对路径；2026-12-24 主人令页3 下拉撤除后单框）；-NotRunningHint 且
+    # 服务未运行时框选中项显示「当前本地模型未运行」（禁用项，仅提示不可选；
+    # 2026-12-22 主人令）。选择即存路径不带本开关，避免刚选好的模型立刻被提示覆盖。
     $Script:ComboSyncing = $true
-    $asrCombo = $win.FindName("asrCombo")
-    $wCombo = $win.FindName("whisperCombo")
+    $cb = $win.FindName("asrCombo")
     $cur = Resolve-WhisperModel
-    foreach ($cb in @($asrCombo, $wCombo)) {
-        $cb.Items.Clear()
-        if (Test-Path $Script:WhisperModelsDir) {
-            Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
-                Sort-Object Name |
-                ForEach-Object { [void]$cb.Items.Add($_.Name) }
-        }
-        if ($cur -ne "") {
-            $curName = [IO.Path]::GetFileName($cur)
-            if ($cb.Items.IndexOf($curName) -lt 0) { [void]$cb.Items.Add($cur) }
-            $sel = $cb.Items.IndexOf($curName)
-            if ($sel -lt 0) { $sel = $cb.Items.IndexOf($cur) }
-            $cb.SelectedIndex = $sel
-        }
+    $cb.Items.Clear()
+    if (Test-Path $Script:WhisperModelsDir) {
+        Get-ChildItem $Script:WhisperModelsDir -Filter "*.bin" -File |
+            Sort-Object Name |
+            ForEach-Object { [void]$cb.Items.Add($_.Name) }
+    }
+    if ($cur -ne "") {
+        $curName = [IO.Path]::GetFileName($cur)
+        if ($cb.Items.IndexOf($curName) -lt 0) { [void]$cb.Items.Add($cur) }
+        $sel = $cb.Items.IndexOf($curName)
+        if ($sel -lt 0) { $sel = $cb.Items.IndexOf($cur) }
+        $cb.SelectedIndex = $sel
     }
     if ($NotRunningHint -and -not (Get-WhisperRunning)) {
         $hint = New-Object System.Windows.Controls.ComboBoxItem
         $hint.Content = "当前本地模型未运行"
         $hint.IsEnabled = $false
-        [void]$asrCombo.Items.Add($hint)
-        $asrCombo.SelectedIndex = $asrCombo.Items.Count - 1
+        [void]$cb.Items.Add($hint)
+        $cb.SelectedIndex = $cb.Items.Count - 1
     }
     $Script:ComboSyncing = $false
 }
 
 function Update-LocalStatus {
-    # 两族本地进程状态（页1 状态行 + 页3 本地组共用同一判定；5s 定时+Loaded+
-    # 开关后跑）。页1 口径=Linux A31 + 主人 12-24 两令：状态行只报「端口是否
-    # 在运行」单行；模型/PID 自动识别进端点卡只读框（Set-RerankAutoRows）
+    # 页1 本地进程状态（5s 定时+Loaded 跑）。口径=Linux A31 + 主人 12-24 两令：
+    # 状态行只报「端口是否在运行」单行；模型/PID 自动识别进端点卡只读框
+    # （Set-RerankAutoRows）。页3 本地组随 2026-12-24 主人令撤除，whisper 状态
+    # 行不再有展示位（本地模型管理退出设置=Linux 同款）。
     $rerankTitle = $win.FindName("rerankTitle")
     $rerankDetail = $win.FindName("rerankDetail")
-    $localLlamaRow = $win.FindName("localLlamaRow")
-    $localWhisperRow = $win.FindName("localWhisperRow")
 
     $st = Get-LlamaStatus
-    $t = if ($st.running) { $Script:BrOk } else { $Script:BrErr }
-    $rerankTitle.Foreground = $t
-    $localLlamaRow.Foreground = $t
+    $rerankTitle.Foreground = $(if ($st.running) { $Script:BrOk } else { $Script:BrErr })
     if ($st.running) {
         $rerankTitle.Text = "本地模型 :8080 · 运行中"
         $rerankDetail.Text = ""
-        $localLlamaRow.Text = "llama.cpp · 运行中（逐键级 AI 重排）"
     } else {
         $rerankTitle.Text = "本地模型 :8080 · 未运行"
         $rerankDetail.Text = "逐键重排暂不可用（重排静默跳过），云端链不受影响"
-        $localLlamaRow.Text = "llama.cpp · 未运行（逐键级 AI 重排；点右侧「开/关」拉起）"
     }
     Set-RerankAutoRows ([string](Read-LocalLlmConf).model) $st
-
-    $wOk = $false
-    try {
-        $hw = Invoke-WebRequest -Uri "http://127.0.0.1:$($Script:WhisperPort)/health" -UseBasicParsing -TimeoutSec 2
-        $wOk = ($hw.StatusCode -eq 200)
-    } catch { }
-    # 自启态（2026-12-22 拍板：本地识别默认关，开关开才 prewarm/开机自启拉起）
-    $flagTxt = if (Read-VoiceJsonFlag) { "自启=开" } else { "自启=关·默认" }
-    $tw = if ($wOk) { $Script:BrOk } else { $Script:BrErr }
-    $localWhisperRow.Foreground = $tw
-    if (-not (Test-Path $Script:WhisperExe)) {
-        $localWhisperRow.Text = "whisper · :9081 · 未安装（转写走云端识别链）"
-    } elseif ($wOk) {
-        $localWhisperRow.Text = "whisper · :9081 · 运行中 · $flagTxt"
-    } else {
-        $localWhisperRow.Text = "whisper · :9081 · 未运行 · $flagTxt"
-    }
 }
 
-# ---- 页1 llama 开关（与页3 同一动作）----
-function Toggle-Llama {
-    if (Get-LlamaRunning) {
-        Get-Process llama-server -ErrorAction SilentlyContinue | Stop-Process -Force
-        Start-Sleep -Seconds 1
-        Set-Status "本地大模型已关闭（逐键重排暂停；云端链照常）" $false
-    } else {
-        Start-Process cmd -ArgumentList "/c", ('"' + (Join-Path $Script:LlamaDir "start-llama-server.cmd") + '"') -WindowStyle Hidden
-        $ready = Wait-LlamaReady 15
-        if ($ready) {
-            Set-Status "本地大模型已开启（服务就绪 :8080）" $false
-        } else {
-            Set-Status "已拉起但服务未就绪（看 $(Join-Path $Script:LlamaDir 'llama-8080.log')）" $true
-        }
-    }
-    Update-LocalStatus
-}
-
-# 两处 llama 开关=同一动作。12-24 对齐轮实勘：WPF 重写以来两按钮均未挂接
-# （Toggle-Llama 零调用点，git -S 全史佐证——「开/关 本地进程」「开/关」点了
-# 没反应的真根因）；页1 按钮随本轮撤除后，页3 为唯一启停入口。
-$win.FindName("localLlamaBtn").Add_Click({ Toggle-Llama })
-
-# ---- 语音页①/页3 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
-#      未运行→仅保存不拉起——默认关拍板，启停只归页3 开关；两框任一改动即同步）----
+# ---- 语音页① 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
+#      未运行→仅保存不拉起。2026-12-24 主人令页3 whisper 开关撤除后，本地识别
+#      启停退出设置=Linux 同款，voice.json 自启标志归脚本/手改）----
 function Apply-WhisperModel([string]$item) {
     if ($item -eq "" -or $item -eq "当前本地模型未运行") { return }
     $model = Resolve-ModelItem $item
@@ -1819,7 +1660,7 @@ function Apply-WhisperModel([string]$item) {
         } else {
             Sync-WhisperCombos
             Update-LocalStatus
-            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，页3「本地识别」开关开启后生效）" $false
+            Set-Status "识别模型已选 $([IO.Path]::GetFileName($model))（voice.json 已写；本地服务未运行，下次拉起后生效）" $false
         }
     } catch {
         Set-Status "切换失败: $($_.Exception.Message)" $true
@@ -1828,10 +1669,6 @@ function Apply-WhisperModel([string]$item) {
 $win.FindName("asrCombo").Add_SelectionChanged({
     if ($Script:ComboSyncing) { return }
     Apply-WhisperModel (Combo-SelectedItem $win.FindName("asrCombo"))
-})
-$win.FindName("whisperCombo").Add_SelectionChanged({
-    if ($Script:ComboSyncing) { return }
-    Apply-WhisperModel (Combo-SelectedItem $win.FindName("whisperCombo"))
 })
 
 # ---- 「语音」页③ 上屏方式开关（点选即写 input.conf「语音编辑窗」；win
@@ -1968,50 +1805,6 @@ $win.FindName("rerankTimeoutInc").Add_Click({
     $win.FindName("rerankTimeout").Text = "$([Math]::Min(60000, $v + 100))"
 })
 
-# ---- 页3「浏览…」清单外 ggml（选中即走「选择即存」路径；语音页① 只做选择，
-#      浏览入口收敛页3——2026-12-23 主人令）----
-$win.FindName("whisperBrowse").Add_Click({
-    $dlg = New-Object Microsoft.Win32.OpenFileDialog
-    $dlg.Filter = "whisper 模型 (*.bin)|*.bin|全部文件 (*.*)|*.*"
-    if (Test-Path $Script:WhisperModelsDir) { $dlg.InitialDirectory = $Script:WhisperModelsDir }
-    if ($dlg.ShowDialog($win) -eq $true) {
-        $wCombo = $win.FindName("whisperCombo")
-        if ($wCombo.Items.IndexOf($dlg.FileName) -lt 0) { [void]$wCombo.Items.Add($dlg.FileName) }
-        $wCombo.SelectedItem = $dlg.FileName
-    }
-})
-
-# ---- 页3 whisper 开关（=本地识别总开关：写 voice.json local_asr + 启停服。
-#      2026-12-22 拍板：开关=配置开启的唯一入口，开则 prewarm/开机自启接管，
-#      关则转写走云端识别链且不再自启）----
-$win.FindName("localWhisperBtn").Add_Click({
-    try {
-        if (Get-WhisperRunning) {
-            $null = Stop-WhisperServer
-            Write-VoiceJsonFlag $false
-            Set-Status "本地识别已关闭（local_asr=false 已写入；转写走云端识别链，重启/开机不再自启）" $false
-        } else {
-            $model = Resolve-WhisperModel
-            if ($model -eq "") {
-                Set-Status "模型缺失（voice.json 与默认 large-v3-turbo 均不存在），无法拉起" $true
-            } else {
-                Write-VoiceJsonFlag $true
-                Start-WhisperServer $model
-                $ready = Wait-WhisperReady 25
-                if ($ready) {
-                    Set-Status "本地识别已开启（local_asr=true 已写入；服务就绪 :$($Script:WhisperPort)，重启/开机自动拉起）" $false
-                } else {
-                    Set-Status "已写入配置并拉起但服务未就绪（看 $Script:WhisperLog）" $true
-                }
-            }
-        }
-    } catch {
-        Set-Status "whisper 开关失败: $($_.Exception.Message)" $true
-    }
-    Sync-WhisperCombos -NotRunningHint
-    Update-LocalStatus
-})
-
 # ---- 语音页①② 勾入/移出/排序（改动即存；KeepSel 保持选中不丢）----
 $win.FindName("btnAsrAdd").Add_Click({
     $nm = [string]$win.FindName("poolAsr").SelectedItem
@@ -2085,24 +1878,311 @@ $win.FindName("btnCleanupDown").Add_Click({
     $null = Save-All "整理链顺序已调整"
 })
 
-# ---- 页3 云端平台网格（改动即存）----
+# ---- 页3 云端平台卡（2026-12-24 主人令「取消本地模型，仅保留云端模型；界面按
+#      Linux」：DataGrid 撤除，改 Linux settings/lingxi-settings.py PlatformRow
+#      同款卡片列表。数据层零变化=仍是 $Script:Rows 行对象 + Save-All 全套语义，
+#      卡编辑框 TextChanged/PasswordChanged 即回写行对象，500ms 去抖落盘。
+#      事件一律经 $args[0].Tag 携带本卡引用——处理器脚本块不捕获函数局部变量
+#      （PS 脚本块作用域坑，同模板对话框 2110 段教训），只有 $Script: 可靠）----
+$Script:Cards = @()           # 每卡 @{ row; border; ttl; sub; flds; chev; keyPw; keyTx }
+$Script:CardSyncing = $false  # 重建/回填期间挡 TextChanged→保存回环
+
+$Script:CardSaveTimer = New-Object System.Windows.Threading.DispatcherTimer
+$Script:CardSaveTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$Script:CardSaveTimer.Add_Tick({
+    $Script:CardSaveTimer.Stop()
+    Save-All "清单已更新" | Out-Null
+})
+function Kick-CardSave {
+    if ($Script:CardSyncing) { return }
+    $Script:CardSaveTimer.Stop()
+    $Script:CardSaveTimer.Start()
+}
+
+# 单卡 XAML（每卡独立 Parse=独立 NameTree，控件名可跨卡重名；显式色值不走
+# StaticResource——挂进主窗树后隐式 Button/TextBox 深色样式生效，字段框再以
+# 本地属性覆盖成 GTK EntryRow 同款透明底+底线）。
+$PlatformCardXaml = @'
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Background="#262626" BorderBrush="#3a3a3a" BorderThickness="1"
+        CornerRadius="6" Padding="14,10,12,12" Margin="0,0,0,10">
+  <StackPanel>
+    <Grid x:Name="hdr" Background="Transparent" Cursor="Hand">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+        <TextBlock x:Name="ttl" FontSize="14.5" FontWeight="SemiBold" Foreground="#f2f2f2"
+                   TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="sub" FontSize="12.5" Foreground="#9d9d9d" Margin="0,3,0,0"
+                   TextTrimming="CharacterEllipsis"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="bDel" Content="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="删除平台（.bak 保留上一版）"/>
+        <Button x:Name="bTest" Content="?" FontSize="13" FontWeight="SemiBold"
+                Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="测试整理口"/>
+        <Button x:Name="bDown" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="下移"/>
+        <Button x:Name="bUp" Content="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                Width="32" Height="26" Padding="0" Margin="0,0,6,0" ToolTip="上移（清单序）"/>
+        <Button x:Name="bChev" Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                Width="32" Height="26" Padding="0" ToolTip="展开 / 收起"/>
+      </StackPanel>
+    </Grid>
+    <StackPanel x:Name="flds" Visibility="Collapsed" Margin="0,4,0,0">
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="名称" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_name" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="地址（完整请求路径，server 不自动拼 /v1/chat/completions）"
+                   FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_url" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="API KEY" FontSize="12.5" Foreground="#9d9d9d"/>
+        <Grid Grid.Row="1">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <PasswordBox x:Name="f_key" Grid.Column="0" Background="Transparent" Foreground="#f2f2f2"
+                       CaretBrush="#f2f2f2" BorderThickness="0,0,0,1" BorderBrush="#3a3a3a"
+                       Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+          <TextBox x:Name="f_keyT" Grid.Column="0" Background="Transparent" BorderThickness="0,0,0,1"
+                   BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"
+                   Visibility="Collapsed"/>
+          <Button x:Name="f_eye" Grid.Column="1" Content="&#xE7B3;" FontFamily="Segoe MDL2 Assets"
+                  FontSize="12" Width="32" Height="26" Padding="0" Margin="10,2,0,0"
+                  VerticalAlignment="Bottom" ToolTip="显示 / 隐藏明文"/>
+        </Grid>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="整理模型（留空=不参与整理）" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_llm" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="整理超时（毫秒，空白=服务端默认）" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_llmt" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="识别模型（留空=不参与识别）" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_asr" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="识别超时（毫秒）" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_asrt" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+      <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="扩展参数 JSON（单行对象，仅整理请求体）" FontSize="12.5" Foreground="#9d9d9d"/>
+        <TextBox x:Name="f_extra" Grid.Row="1" Background="Transparent" BorderThickness="0,0,0,1"
+                 BorderBrush="#3a3a3a" Padding="0,3" FontSize="14" VerticalContentAlignment="Center"/>
+      </Grid>
+    </StackPanel>
+  </StackPanel>
+</Border>
+'@
+
+# 字段名 → 卡内控件名（顺序=Linux PlatformRow.FIELDS 同款）
+$Script:CardFields = @(
+    @("name", "f_name"), @("url", "f_url"), @("key", "f_key"), @("llm_model", "f_llm"),
+    @("llm_timeout", "f_llmt"), @("asr_model", "f_asr"), @("asr_timeout", "f_asrt"),
+    @("extra", "f_extra")
+)
+
+function Update-CardSubtitle($c) {
+    # 折叠头两行 = Linux ExpanderRow 同款：题=名称（空=「(未命名)」），副题=
+    # 「整理 X · 识别 Y」/「未配置任何角色模型」
+    $r = $c.row
+    $nm = ([string]$r.name).Trim()
+    $c.ttl.Text = $(if ($nm -ne "") { $nm } else { "(未命名)" })
+    $parts = @()
+    if (([string]$r.llm_model).Trim() -ne "") { $parts += "整理 " + ([string]$r.llm_model).Trim() }
+    if (([string]$r.asr_model).Trim() -ne "") { $parts += "识别 " + ([string]$r.asr_model).Trim() }
+    $c.sub.Text = $(if ($parts.Count -gt 0) { $parts -join " · " } else { "未配置任何角色模型" })
+}
+
+function New-PlatformCard([int]$idx) {
+    # 构建第 idx 张卡：Parse→回填→挂事件（回填期间 $Script:CardSyncing 挡回环）
+    $row = $Script:Rows[$idx]
+    $b = [System.Windows.Markup.XamlReader]::Parse($PlatformCardXaml)
+    $c = @{ row = $row; border = $b
+            ttl = $b.FindName("ttl"); sub = $b.FindName("sub"); flds = $b.FindName("flds")
+            chev = $b.FindName("bChev"); keyPw = $b.FindName("f_key"); keyTx = $b.FindName("f_keyT") }
+    foreach ($f in $Script:CardFields) {
+        if ($f[0] -eq "key") { $c.keyPw.Password = [string]$row.key; continue }
+        $box = $b.FindName($f[1])
+        $box.Tag = @{ ref = $c; f = $f[0] }
+        $box.Text = [string]$row.($f[0])
+        $box.Add_TextChanged({
+            $t = $args[0].Tag
+            if ($Script:CardSyncing) { return }
+            $t.ref.row.($t.f) = $args[0].Text
+            Update-CardSubtitle $t.ref
+            Kick-CardSave
+        })
+    }
+    # KEY：PasswordChanged 回写行对象；明文框（眼睛切换后才可见）同 key 列回写；
+    # 眼睛=两框互切同步值
+    $c.keyPw.Tag = @{ ref = $c }
+    $c.keyPw.Add_PasswordChanged({
+        $t = $args[0].Tag
+        if ($Script:CardSyncing) { return }
+        $t.ref.row.key = $args[0].Password
+        Kick-CardSave
+    })
+    $c.keyTx.Tag = @{ ref = $c; f = "key" }
+    $c.keyTx.Add_TextChanged({
+        $t = $args[0].Tag
+        if ($Script:CardSyncing) { return }
+        $t.ref.row.($t.f) = $args[0].Text
+        Kick-CardSave
+    })
+    $eye = $b.FindName("f_eye")
+    $eye.Tag = $c
+    $eye.Add_Click({
+        $c = $args[0].Tag
+        if ($c.keyTx.Visibility -eq "Visible") {
+            $c.keyPw.Password = $c.keyTx.Text
+            $c.keyTx.Visibility = "Collapsed"; $c.keyPw.Visibility = "Visible"
+        } else {
+            $c.keyTx.Text = $c.keyPw.Password
+            $c.keyPw.Visibility = "Collapsed"; $c.keyTx.Visibility = "Visible"
+        }
+    })
+    # 卡头五钮（Tag=本卡引用；顺序同 Linux 截图：删除/测试/下移/上移/展开）
+    foreach ($pair in @(@("bDel", "Del"), @("bTest", "Test"), @("bDown", "Down"),
+                        @("bUp", "Up"), @("bChev", "Chev"))) {
+        $btn = $b.FindName($pair[0])
+        $btn.Tag = $c
+    }
+    $b.FindName("bDel").Add_Click({
+        $c = $args[0].Tag
+        Remove-PlatformRow $c
+    })
+    $b.FindName("bTest").Add_Click({
+        $c = $args[0].Tag
+        Test-PlatformRow $c
+    })
+    $b.FindName("bDown").Add_Click({
+        $c = $args[0].Tag
+        Move-PlatformRow $c 1
+    })
+    $b.FindName("bUp").Add_Click({
+        $c = $args[0].Tag
+        Move-PlatformRow $c -1
+    })
+    $b.FindName("bChev").Add_Click({
+        $c = $args[0].Tag
+        $open = $c.flds.Visibility -ne "Visible"
+        $c.flds.Visibility = $(if ($open) { "Visible" } else { "Collapsed" })
+        # 运行时设 Content：MDL2 字符用 [char]，XML 实体只在 Parse 时解析
+        $c.chev.Content = $(if ($open) { "" + [char]0xE70E } else { "" + [char]0xE70D })
+    })
+    $hdr = $b.FindName("hdr")
+    $hdr.Tag = $c
+    $hdr.Add_MouseLeftButtonUp({
+        # 点卡头空白=同展开钮（按钮自身吞 MouseLeftButtonUp，不串）
+        $c = $args[0].Tag
+        $open = $c.flds.Visibility -ne "Visible"
+        $c.flds.Visibility = $(if ($open) { "Visible" } else { "Collapsed" })
+        $c.chev.Content = $(if ($open) { "" + [char]0xE70E } else { "" + [char]0xE70D })
+    })
+    Update-CardSubtitle $c
+    return $c
+}
+
+function Rebuild-PlatformCards {
+    $list = $win.FindName("platformList")
+    $Script:CardSyncing = $true
+    try {
+        $list.Children.Clear()
+        $Script:Cards = @()
+        for ($i = 0; $i -lt $Script:Rows.Count; $i++) {
+            $c = New-PlatformCard $i
+            $Script:Cards += ,$c
+            [void]$list.Children.Add($c.border)
+        }
+    } finally { $Script:CardSyncing = $false }
+}
+
 function Swap-Rows([int]$a, [int]$b) {
     if ($a -lt 0 -or $b -lt 0 -or $a -ge $Script:Rows.Count -or $b -ge $Script:Rows.Count -or $a -eq $b) { return }
     $tmp = $Script:Rows[$a]
     $Script:Rows[$a] = $Script:Rows[$b]
     $Script:Rows[$b] = $tmp
-    $grid.SelectedIndex = $b
+    Rebuild-PlatformCards
     Save-All "清单顺序已调整" | Out-Null
 }
 
-$win.FindName("upBtn").Add_Click({
-    $i = $grid.SelectedIndex
-    if ($i -ge 0) { Swap-Rows $i ($i - 1) }
-})
-$win.FindName("downBtn").Add_Click({
-    $i = $grid.SelectedIndex
-    if ($i -ge 0) { Swap-Rows $i ($i + 1) }
-})
+function Move-PlatformRow($c, [int]$delta) {
+    $i = $Script:Rows.IndexOf([object]$c.row)
+    if ($i -lt 0) { return }
+    Swap-Rows $i ($i + $delta)
+}
+
+function Remove-PlatformRow($c) {
+    $i = $Script:Rows.IndexOf([object]$c.row)
+    if ($i -lt 0) { return }
+    $nm = ([string]$c.row.name).Trim()
+    $Script:Rows.RemoveAt($i)
+    Rebuild-PlatformCards
+    Save-All "已删除平台「$nm」（清单与服务链同步更新；.bak 里还有上一版）" | Out-Null
+}
+
+function Test-PlatformRow($c) {
+    $r = $c.row
+    if (([string]$r.llm_model).Trim() -eq "") {
+        [void][System.Windows.MessageBox]::Show($win, "该平台未填「整理模型」，测试口不可用", "测试")
+        return
+    }
+    $p = @{ url = [string]$r.url; model = [string]$r.llm_model; key = [string]$r.key; extra = [string]$r.extra }
+    $res = Test-Endpoint $p
+    $tag = if ($res.ok) { "✅ 通过" } else { "❌ 失败" }
+    $icon = if ($res.ok) { [System.Windows.MessageBoxImage]::Information } else { [System.Windows.MessageBoxImage]::Error }
+    [void][System.Windows.MessageBox]::Show($win, "$tag`n$($res.msg)", ("测试 " + [string]$r.name), 'OK', $icon)
+}
 # ---- 平台模板对话框（2026-12-24 主人拍板「三平台固定参数，贴 key 即用」；与 Linux
 #      settings/lingxi-settings.py PresetAddDialog 同语义）。深色控件=合并主窗
 #      $win.Resources（隐式 Button/TextBox/ComboBox 样式随字典生效，模板零复制）；
@@ -2270,11 +2350,8 @@ function New-PresetDialog {
             ([string]$d.FindName("tpl").SelectedItem) $key `
             ([bool]$d.FindName("swLlm").IsChecked) ([bool]$d.FindName("swAsr").IsChecked)
         if ($res.created) {
-            $grid.SelectedIndex = $grid.Items.Count - 1
-            $grid.ScrollIntoView($grid.SelectedItem)
-        } else {
-            # 已有行被吸附改值：PSCustomObject 无变更通知，手动刷网格
-            $grid.Items.Refresh()
+            # 平台卡化：新卡/吸附改值都全量重建（PSCustomObject 无变更通知）
+            Rebuild-PlatformCards
         }
         $null = Save-All $res.msg
         $d.Close()
@@ -2287,34 +2364,10 @@ function Show-PresetAddDialog {
     [void](New-PresetDialog).ShowDialog()
 }
 
-# 「＋新增平台」→ 平台模板对话框（2026-12-24 主人拍板；「空白平台」选项内含原直加行为）
+# 「＋新增平台」→ 平台模板对话框（2026-12-24 主人拍板；「空白平台」选项内含原
+# 直加行为）。删除/测试/上下移已随 DataGrid 撤除进各平台卡头（见页3 卡构建段）
 $win.FindName("addBtn").Add_Click({ Show-PresetAddDialog })
-$win.FindName("delBtn").Add_Click({
-    $i = $grid.SelectedIndex
-    if ($i -lt 0) { return }
-    if ($grid.IsEditing) { $grid.CommitEdit() }
-    $nm = [string]$Script:Rows[$i].name
-    $Script:Rows.RemoveAt($i)
-    Save-All "已删除平台「$nm」（清单与服务链同步更新；.bak 里还有上一版）" | Out-Null
-})
-$win.FindName("testBtn").Add_Click({
-    if ($grid.IsEditing) { $grid.CommitEdit() }
-    $i = $grid.SelectedIndex
-    if ($i -lt 0) { return }
-    $r = $Script:Rows[$i]
-    if (([string]$r.llm_model).Trim() -eq "") {
-        [void][System.Windows.MessageBox]::Show($win, "该平台未填「整理模型」，测试口不可用", "测试")
-        return
-    }
-    $p = @{ url = [string]$r.url; model = [string]$r.llm_model; key = [string]$r.key; extra = [string]$r.extra }
-    $res = Test-Endpoint $p
-    $tag = if ($res.ok) { "✅ 通过" } else { "❌ 失败" }
-    $icon = if ($res.ok) { [System.Windows.MessageBoxImage]::Information } else { [System.Windows.MessageBoxImage]::Error }
-    [void][System.Windows.MessageBox]::Show($win, "$tag`n$($res.msg)", ("测试 " + [string]$r.name), 'OK', $icon)
-})
 $win.FindName("closeBtn").Add_Click({ $win.Close() })
-
-$grid.Add_CellEditEnding({ Save-All "清单已更新" | Out-Null })
 # 关窗保存只在真使用时挂——AutoSaveTest 的 Close() 会触发 Closing，彼时探针
 # 路径已还原为真路径而内存还是探针状态，实测把探针数据写进真清单（2026-12-21
 # 污染事故根因；恢复过程见 WINDOWS §9 四轮条目）
@@ -2334,23 +2387,30 @@ $win.Add_SourceInitialized({
     } catch { }
 })
 
-$grid.ItemsSource = $Script:Rows
-
 # ---- 加载数据（探针自检路径跳过，由 AutoSaveTest 自行播种）----
 if (-not $AutoSaveTest) {
     Load-All
     Populate-Grid
+    Rebuild-PlatformCards
     Sync-CloudUi
     Sync-WhisperCombos
     Sync-VoiceEditorUi
     Sync-RerankEndpointUi
     $Script:LocalStatusTimer.Start()
     # 测试钩子：LINGXI_CONFIG_TAB=1 逐键重排 / 2 语音 / 3 模型配置 直开对应
-    # 页（截图目检用，无副作用）
+    # 页（截图目检用，无副作用）；LINGXI_CONFIG_EXPAND=1 首张平台卡展开
+    # （页3 卡片目检用，同口径）
     $tabNo = 0
     if ([int]::TryParse("$($env:LINGXI_CONFIG_TAB)", [ref]$tabNo) -and
         $tabNo -ge 1 -and $tabNo -le 3) {
         $win.FindName("tabs").SelectedIndex = $tabNo - 1
+    }
+    $exp = 0
+    if ([int]::TryParse("$($env:LINGXI_CONFIG_EXPAND)", [ref]$exp) -and $exp -eq 1 -and
+        $Script:Cards.Count -gt 0) {
+        $c0 = $Script:Cards[0]
+        $c0.flds.Visibility = "Visible"
+        $c0.chev.Content = "" + [char]0xE70E
     }
     $win.Add_Loaded({
         Update-LocalStatus
@@ -2473,10 +2533,49 @@ if ($ProbeDlg) {
                           (($win.FindName("rerankTitle").Text) -like "*未运行")) -and
                ((([string]$win.FindName("rerankModel").Text)).Trim() -ne "") -and
                ((([string]$win.FindName("rerankPid").Text)).Trim() -ne "")
+        # 页3 模型配置（2026-12-24 卡化+本地模型撤除轮）：本地组五控件与 grid 确已
+        # 撤（FindName=null），平台卡容器与新增/关闭钮在位
+        $okD = $okD -and ($null -eq $win.FindName("localLlamaBtn")) -and
+               ($null -eq $win.FindName("whisperCombo")) -and
+               ($null -eq $win.FindName("whisperBrowse")) -and
+               ($null -eq $win.FindName("localWhisperBtn")) -and
+               ($null -eq $win.FindName("grid")) -and
+               ($null -ne $win.FindName("platformList")) -and
+               ($null -ne $win.FindName("addBtn")) -and
+               ($null -ne $win.FindName("closeBtn"))
+        # 卡编辑回写核（纯内存不碰盘）：播种行对象→建卡→改字段断言行对象回写+
+        # 副题刷新+KEY 眼睛互切（保存去抖 timer 探针退出前掐掉=真清单零风险；
+        # ProbeDlg 前段已 Load-All 真数据，断言对象取播种行的卡=末张）
+        $seedIdx = $Script:Rows.Count
+        [void]$Script:Rows.Add([PSCustomObject]@{
+            name = "探针A"; llm_model = "m1"; llm_timeout = "1000"
+            asr_model = "a1"; asr_timeout = "2000"
+            url = "https://x.example/v1/chat/completions"; key = "k1"; extra = "" })
+        Rebuild-PlatformCards
+        $okD = $okD -and ($Script:Cards.Count -eq ($seedIdx + 1))
+        $c0 = $Script:Cards[$seedIdx]
+        $okD = $okD -and ($c0.ttl.Text -eq "探针A") -and
+               ($c0.sub.Text -eq "整理 m1 · 识别 a1") -and
+               ($c0.keyPw.Password -eq "k1")
+        $nm = $c0.border.FindName("f_name"); $nm.Text = "改名探针"
+        $okD = $okD -and (([string]$c0.row.name) -eq "改名探针") -and ($c0.ttl.Text -eq "改名探针")
+        $lm = $c0.border.FindName("f_llm"); $lm.Text = "probe-llm"
+        $okD = $okD -and (([string]$c0.row.llm_model) -eq "probe-llm") -and
+               ($c0.sub.Text -eq "整理 probe-llm · 识别 a1")
+        $c0.keyPw.Password = "probe-key"
+        $okD = $okD -and (([string]$c0.row.key) -eq "probe-key")
+        $eye = $c0.border.FindName("f_eye")
+        $eye.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Button]::ClickEvent)))
+        $kt = $c0.border.FindName("f_keyT")
+        $okD = $okD -and ($kt.Visibility -eq "Visible") -and ($kt.Text -eq "probe-key") -and
+               ($c0.keyPw.Visibility -eq "Collapsed")
+        $kt.Text = "probe-key-2"
+        $okD = $okD -and (([string]$c0.row.key) -eq "probe-key-2")
+        $Script:CardSaveTimer.Stop()
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }
-    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除）"; $win.Close(); exit 0 }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除 + 页3 卡化/本地撤除）"; $win.Close(); exit 0 }
     Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 
