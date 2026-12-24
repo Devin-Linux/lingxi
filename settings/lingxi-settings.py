@@ -301,12 +301,17 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.pages = [
             self._page_input(), self._page_rerank(), self._page_voice(), self._page_models(),
         ]
-        titles = (("输入", "input"), ("逐键重排", "rerank"), ("语音", "voice"), ("模型配置", "models"))
-        for widget, (title, name) in zip(self.pages, titles):
+        # 页签图标：add_titled 无图标时 libadwaita 页签渲染出占位框（主人实机
+        # 「图标怪异」）→ 改四页贴题图标（GNOME 设置同风格）。
+        titles = (("输入", "input", "input-keyboard"),
+                  ("逐键重排", "rerank", "view-sort-ascending-symbolic"),
+                  ("语音", "voice", "audio-input-microphone-symbolic"),
+                  ("模型配置", "models", "applications-system"))
+        for widget, (title, name, icon) in zip(self.pages, titles):
             scroll = Gtk.ScrolledWindow(vexpand=True)
             scroll.set_child(widget)
             scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-            self.viewstack.add_titled(scroll, name, title)
+            self.viewstack.add_titled_with_icon(scroll, name, title, icon)
         v.set_content(self.viewstack)
         return v
 
@@ -405,23 +410,28 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---- 页3 语音 ----
     def _page_voice(self) -> Gtk.Widget:
-        # 「语音识别」=区块标题（空组只渲染组头），其下分「云端模型」「本地
-        # 模型」两个来源组（2026-12-24 主人拍板：原「本地识别」组改名「本地
-        # 模型」并降到语音识别层级之下，云端链从「语音识别」组拆出独立成组）。
+        # 「语音识别」组=区块容器，其下「云端模型」「本地模型」两个来源以
+        # ExpanderRow 表达子层级（Adw 无嵌套组：空组头版实机看仍与子组同级，
+        # 主人两轮拍板「要层级感」→ ExpanderRow 子行缩进即视觉从属；默认
+        # 展开不藏功能）。原「本地识别」组已改名「本地模型」。
         g1 = Adw.PreferencesGroup(title="语音识别")
-        g_asr_cloud = Adw.PreferencesGroup(title="云端模型")
         self.chain_asr = ChainList(self, "asr")
-        g_asr_cloud.add(self.chain_asr)
+        exp_cloud = Adw.ExpanderRow(title="云端模型")
+        exp_cloud.add_row(self.chain_asr)
+        exp_cloud.set_expanded(True)
+        g1.add(exp_cloud)
 
-        g2 = Adw.PreferencesGroup(title="本地模型")
+        exp_local = Adw.ExpanderRow(title="本地模型")
         self.local_asr_switch = Adw.SwitchRow(
             title="启用本地识别",
             subtitle="关 = 转写直走云端识别链（不用停本地服务）")
         self.local_asr_switch.connect("notify::active", self._on_input_switch, "语音本地识别")
-        g2.add(self.local_asr_switch)
+        exp_local.add_row(self.local_asr_switch)
         self.asr_endpoint = Adw.EntryRow(title="本地识别端点")
         self.asr_endpoint.connect("changed", self._on_asr_endpoint)
-        g2.add(self.asr_endpoint)
+        exp_local.add_row(self.asr_endpoint)
+        exp_local.set_expanded(True)
+        g1.add(exp_local)
 
         g3 = Adw.PreferencesGroup(title="语音输入整理")
         self.chain_llm = ChainList(self, "llm")
@@ -468,7 +478,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             subtitle="上屏保留整理输出的分行（逐段提交）；关 = 压平单行。缺省开")
         self.multiline.connect("notify::active", self._on_input_switch, "语音多行提交")
         g5.add(self.multiline)
-        return self._page(g1, g_asr_cloud, g2, g3, g4, g5)
+        return self._page(g1, g3, g4, g5)
 
     # ---- 页4 模型配置 ----
     def _page_models(self) -> Gtk.Widget:

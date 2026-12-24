@@ -33,7 +33,11 @@
 //
 // 由 scripts/apply-kimpanel-patch.sh 拷贝进扩展目录并在 extension.js 挂载，
 // 样式见同脚本写入 stylesheet.css 的 lingxi-capsule 段。
-// 断线自动重连（2s→30s 退避）；destroy 时统一清理定时器/连接，无泄漏。
+// 断线自动重连（1s→30s 退避）+ socket 重建监视即连：server 换版重启（socket
+// unlink+重建）时扩展不再干等退避计时，文件一重建立即重连——否则双击开录
+// 撞上退避窗口会掉进 addon 的 preedit 文本兜底（12-24 主人实机「第一次没
+// 出胶囊、原地出现旧时间提示」根因）；destroy 时统一清理定时器/连接/监视，
+// 无泄漏。
 //
 // 布局：胶囊是水平 St.BoxLayout，话筒圆钮（录音态）、录音行（正在听…/
 // 波形/计时/提示）与文字卡（识别中…小字+转写折行）是互斥可见的直接子
@@ -70,7 +74,8 @@ export class LingxiVoicePanel {
         this._conn = null;
         this._in = null;
         this._reconnectId = 0;
-        this._backoff = 2000;
+        this._backoff = 1000;
+        this._monitor = null;
         this._state = 'hidden';
         this._editMode = false;  // P4 第二批: 语音编辑会话（server phase mode=edit）
         this._typeTimer = 0;   // 打字机
@@ -172,6 +177,10 @@ export class LingxiVoicePanel {
 
     destroy() {
         this._destroyed = true;
+        if (this._monitor) {
+            this._monitor.cancel();
+            this._monitor = null;
+        }
         this._disconnect();
         this._stopLoops();
         if (this._typeTimer) {
@@ -596,6 +605,7 @@ export class LingxiVoicePanel {
         const dir = GLib.getenv('XDG_RUNTIME_DIR');
         if (!dir)
             return;
+        this._startMonitor(dir);
         try {
             const client = new Gio.SocketClient();
             this._conn = client.connect(
@@ -603,7 +613,7 @@ export class LingxiVoicePanel {
             const req = `${JSON.stringify({op: 'voice_watch'})}\n`;
             this._conn.get_output_stream().write_all(req, null);
             this._in = Gio.DataInputStream.new(this._conn.get_input_stream());
-            this._backoff = 2000;
+            this._backoff = 1000;
             this._readLine();
         } catch (e) {
             this._scheduleReconnect();
@@ -650,6 +660,30 @@ export class LingxiVoicePanel {
             this._connect();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    /** socket 文件监视：server 重启会 unlink+重建 lingxi.sock，monitor 收到
+     *  changed 即清退避定时器直接重连（离线时才动作，在线让 readLine 的
+     *  错误路径自行走 _scheduleReconnect——两路汇合后 monitor 再补一刀也无
+     *  患：连不上就回退避，无死路）。 */
+    _startMonitor(dir) {
+        if (this._monitor || this._destroyed)
+            return;
+        try {
+            this._monitor = Gio.File.new_for_path(`${dir}/lingxi.sock`)
+                .monitor(Gio.FileMonitorFlags.NONE, null);
+            this._monitor.connect('changed', () => {
+                if (this._destroyed || this._conn)
+                    return;
+                if (this._reconnectId) {
+                    GLib.source_remove(this._reconnectId);
+                    this._reconnectId = 0;
+                }
+                this._connect();
+            });
+        } catch (e) {
+            this._monitor = null;
+        }
     }
 
     _disconnectConn() {
