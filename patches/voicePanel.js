@@ -52,6 +52,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -344,6 +345,29 @@ export class LingxiVoicePanel {
             : 'lingxi-capsule-text';
         this._panel.style_class = rec
             ? 'lingxi-capsule' : 'lingxi-capsule lingxi-capsule-card';
+        this._syncCardLabel();
+    }
+
+    /** 独占态（无转写字）卡片标签「上下左右居中」：水平=expand（吃满面板
+     *  富余）+ align CENTER（actor 在富余里居中）+ clutter_text Pango CENTER
+     *  （文本在 actor 内再居中一道）——两道独立机制，任一生效即居中；
+     *  转写卡小字回归左上（win 卡片同款）。必须挂在 _applySkin（状态切换
+     *  必经）+ _render（首字打出）两处：独占态进入走 enterProcessing 不
+     *  经过 _render，只挂 _render 会吃到上次会话遗留的靠左属性（12-24 主人
+     *  复打回根因之二；根因之一=x_align 无 expand 时 cell=自然宽、无富余
+     *  可居中）。 */
+    _syncCardLabel() {
+        const solo = this._state === 'processing' && this._shown.length === 0;
+        this._cardLabel.set_x_expand(solo);
+        this._cardLabel.set_x_align(solo
+            ? Clutter.ActorAlign.CENTER
+            : Clutter.ActorAlign.START);
+        try {
+            this._cardLabel.clutter_text.set_alignment(
+                solo ? Pango.Alignment.CENTER : Pango.Alignment.LEFT);
+        } catch (e) {
+            // clutter_text 未就绪（构造早期）则略——下次状态切换再设
+        }
     }
 
     // ---- 波形 ----
@@ -425,16 +449,7 @@ export class LingxiVoicePanel {
             ? `${this._shown}▌` : this._shown;
         this._text.visible =
             this._state === 'error' || this._shown.length > 0;  // 独占态见 _applySkin
-        // 独占态（宽胶囊里单行「识别中…」）水平居中；转写卡的小字回归左上
-        // （win 卡片同款）。宽保持录音态后居中不再由「宽=文字宽」天然成立；
-        // **x_align 必须配 x_expand**——Clutter BoxLayout 给非 expand 子
-        // actor 的 cell=自然宽，没有富余空间，只设 align 实机仍靠左（首版
-        // 只设 align 被主人复打回，12-24 二版补 expand）。
-        const solo = this._state === 'processing' && this._shown.length === 0;
-        this._cardLabel.set_x_expand(solo);
-        this._cardLabel.set_x_align(solo
-            ? Clutter.ActorAlign.CENTER
-            : Clutter.ActorAlign.START);
+        this._syncCardLabel();  // 首字打出/清空时独占态⇄转写卡切换
     }
 
     // ---- 几何与显隐 ----
