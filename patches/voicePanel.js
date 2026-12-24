@@ -378,26 +378,6 @@ export class LingxiVoicePanel {
         }
     }
 
-    /** 临时诊断（12-24 主人实机「识别中…垂直偏下」复核）：独占态布局动画
-     *  结束后把三层 actor 的 allocation 打进 journal（`journalctl -b -g
-     *  lingxi-capsule` 可取），实机数值定位后随修复确认摘除。 */
-    _diagLabelPos() {
-        if (this._destroyed)
-            return;
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
-            if (this._destroyed || this._state !== 'processing')
-                return GLib.SOURCE_REMOVE;
-            const p = this._panel.allocation, c = this._card.allocation,
-                  l = this._cardLabel.allocation;
-            log(`lingxi-capsule diag: panel y=${p.y1}..${p.y2} h=${p.y2 - p.y1}` +
-                ` | card y=${c.y1}..${c.y2} h=${c.y2 - c.y1}` +
-                ` | label y=${l.y1}..${l.y2} h=${l.y2 - l.y1}` +
-                ` | label中点=${((l.y1 + l.y2) / 2).toFixed(1)}` +
-                ` panel中点=${((p.y1 + p.y2) / 2).toFixed(1)}`);
-            return GLib.SOURCE_REMOVE;
-        });
-    }
-
     // ---- 波形 ----
 
     _onLevel(rms) {
@@ -517,7 +497,7 @@ export class LingxiVoicePanel {
     _relayout() {
         if (this._destroyed || !this._panel.visible)
             return;
-        let w, h, diag = false;
+        let w, h;
         if (this._state === 'recording') {
             w = this._recW();
             h = H_CAPSULE;
@@ -540,7 +520,6 @@ export class LingxiVoicePanel {
                     ? this._holdW
                     : this._textW('识别中…') + 28;
                 h = H_CAPSULE;
-                diag = true;  // 临时：独占态布局后取实机 allocation 数值
             } else {
                 const chars = Array.from(this._target).length;
                 const textW = Math.max(
@@ -551,11 +530,8 @@ export class LingxiVoicePanel {
                 h = Math.max(H_CAPSULE, 38 + lines * 21);  // 上下 20+小字 18+行高 21
             }
         }
-        if (w === this._geo.w && h === this._geo.h) {
-            if (diag)
-                this._diagLabelPos();  // 零跳变短路（独占态几何常与录音态同）也不漏诊断
-            return;
-        }
+        if (w === this._geo.w && h === this._geo.h)
+            return;  // 零跳变：目标几何与现值同则不动
         this._geo = {w, h};
         const m = Main.layoutManager.primaryMonitor;
         const x = m.x + Math.round((m.width - w) / 2);
@@ -563,8 +539,6 @@ export class LingxiVoicePanel {
         this._panel.ease({x, y, width: w, height: h,
                           duration: this._animMs(200),
                           mode: Clutter.AnimationMode.EASE_OUT_QUAD});
-        if (diag)
-            this._diagLabelPos();  // 临时：动画到位后打 allocation 进 journal
     }
 
     /** 首次显示：直接摆到录音态目标位置（不动画），随后淡入。 */
