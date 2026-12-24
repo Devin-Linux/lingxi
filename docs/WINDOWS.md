@@ -1055,5 +1055,7 @@ win 分支，保留不动）：新增需求**不在 win 分支直接改**，登�
   五控件/grid 确已撤断言 + **卡编辑回写核**（播种行→建卡→改字段/KEY/眼睛
   互切断言行对象回写与副题刷新；保存去抖 timer 掐掉=零盘风险）；
   `LINGXI_CONFIG_EXPAND=1` 首卡展开目检钩子（同 LINGXI_CONFIG_TAB 口径）。
+  同令追加：**页底「关闭」钮撤除**（WinForms 时代遗留的便利钮=右上角系统 ✕
+  等价冗余，Linux 同款亦无；主人 12-24 问询后拍板撤，勿重提）。
   SelfTest/AutoSaveTest/ProbeDlg 全绿 + 截图目检（折叠/展开两态对齐 Linux），
   重新部署。

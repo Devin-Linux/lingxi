@@ -1346,9 +1346,6 @@ $xamlStr = @'
                 <TextBlock Style="{StaticResource SubText}" Margin="0,2,0,0"
                            Text="按平台一张卡（同一平台可同时提供整理与识别模型）。「整理模型」「识别模型」各填各的，填了再到「语音」页①② 勾入并排序才实际使用；KEY 明文存于本机清单文件。"/>
                 <StackPanel x:Name="platformList" Margin="0,12,0,0"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                  <Button x:Name="closeBtn" Content="关闭"/>
-                </StackPanel>
               </StackPanel>
             </Border>
 
@@ -2365,9 +2362,9 @@ function Show-PresetAddDialog {
 }
 
 # 「＋新增平台」→ 平台模板对话框（2026-12-24 主人拍板；「空白平台」选项内含原
-# 直加行为）。删除/测试/上下移已随 DataGrid 撤除进各平台卡头（见页3 卡构建段）
+# 直加行为）。删除/测试/上下移已随 DataGrid 撤除进各平台卡头（见页3 卡构建段）；
+# 页底「关闭」钮随 12-24 主人令撤除（=右上角系统 ✕ 等价冗余，Linux 同款亦无）
 $win.FindName("addBtn").Add_Click({ Show-PresetAddDialog })
-$win.FindName("closeBtn").Add_Click({ $win.Close() })
 # 关窗保存只在真使用时挂——AutoSaveTest 的 Close() 会触发 Closing，彼时探针
 # 路径已还原为真路径而内存还是探针状态，实测把探针数据写进真清单（2026-12-21
 # 污染事故根因；恢复过程见 WINDOWS §9 四轮条目）
@@ -2533,16 +2530,16 @@ if ($ProbeDlg) {
                           (($win.FindName("rerankTitle").Text) -like "*未运行")) -and
                ((([string]$win.FindName("rerankModel").Text)).Trim() -ne "") -and
                ((([string]$win.FindName("rerankPid").Text)).Trim() -ne "")
-        # 页3 模型配置（2026-12-24 卡化+本地模型撤除轮）：本地组五控件与 grid 确已
-        # 撤（FindName=null），平台卡容器与新增/关闭钮在位
+        # 页3 模型配置（2026-12-24 卡化+本地模型撤除轮）：本地组五控件、grid、
+        # 页底「关闭」钮确已撤（FindName=null），平台卡容器与新增钮在位
         $okD = $okD -and ($null -eq $win.FindName("localLlamaBtn")) -and
                ($null -eq $win.FindName("whisperCombo")) -and
                ($null -eq $win.FindName("whisperBrowse")) -and
                ($null -eq $win.FindName("localWhisperBtn")) -and
                ($null -eq $win.FindName("grid")) -and
+               ($null -eq $win.FindName("closeBtn")) -and
                ($null -ne $win.FindName("platformList")) -and
-               ($null -ne $win.FindName("addBtn")) -and
-               ($null -ne $win.FindName("closeBtn"))
+               ($null -ne $win.FindName("addBtn"))
         # 卡编辑回写核（纯内存不碰盘）：播种行对象→建卡→改字段断言行对象回写+
         # 副题刷新+KEY 眼睛互切（保存去抖 timer 探针退出前掐掉=真清单零风险；
         # ProbeDlg 前段已 Load-All 真数据，断言对象取播种行的卡=末张）
