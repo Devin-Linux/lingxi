@@ -7,7 +7,9 @@
 #   页2「语音」= ① 语音识别 / ② 语音输入整理 / ③ 上屏方式（直接上屏=缺省，
 #     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
 #     server 热重载，保存即生效）；
-#   页3「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）。
+#   页3「模型配置」= 本地模型（llama.cpp + whisper 两族）+ 云端模型（按平台一行）；
+#     「＋新增平台」= 平台模板对话框（2026-12-24 主人拍板：MiMo/GLM/DeepSeek
+#     三平台固定参数内置，贴一个 key 即用；值与 Linux settings/lxconf.py 同源）。
 # 数据流（清单/使用分离，2026-12-21 二/三轮定案，逻辑层零变化）：
 #   清单 = %LOCALAPPDATA%\lingxi\cloud-models.conf（编辑器私有，按平台一行：
 #     地址/key/extra 共用，整理模型/整理超时、识别模型/识别超时按角色分列；
@@ -28,7 +30,8 @@
 #       edit-llm-config.ps1 -SelfTest    无 UI 自检（迁移合并+生成+voice.json）
 #       edit-llm-config.ps1 -TestLocal   无 UI 测本地大模型连通性（-TestUrl 可指定端点）
 #       edit-llm-config.ps1 -AutoSaveTest 无 UI 验证自动保存真路径（探针文件断言）
-param([switch]$SelfTest, [switch]$TestLocal, [string]$TestUrl, [switch]$AutoSaveTest)
+#       edit-llm-config.ps1 -ProbeDlg    无 UI 构建平台模板对话框核联动（不显示）
+param([switch]$SelfTest, [switch]$TestLocal, [string]$TestUrl, [switch]$AutoSaveTest, [switch]$ProbeDlg)
 
 $ErrorActionPreference = "Stop"
 $Script:LlmChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-llm.conf"
@@ -193,6 +196,89 @@ function Find-Platform([string]$name) {
 function New-PlatformRow {
     return @{ name = ""; url = ""; key = ""; extra = ""
               llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = "" }
+}
+
+# ---- 平台模板（2026-12-24 主人拍板「MiMo/GLM/DeepSeek 固定参数，下次贴一个 key
+#      即用」；值=主人实机现役参数，与 Linux settings/lxconf.py PLATFORM_PRESETS
+#      同源同值——改这里必须两边一起改）----
+$Script:PlatformPresets = [ordered]@{
+    "MiMo Coding Plan" = @{
+        url = "https://token-plan-cn.xiaomimimo.com/v1/chat/completions"
+        llm_model = "mimo-v2.6-flash"; llm_timeout = "10000"
+        asr_model = "mimo-v2.5-asr"; asr_timeout = "25000"
+        extra = '{"thinking":{"type":"disabled"}}' }
+    "GLM Coding Plan" = @{
+        url = "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions"
+        llm_model = "glm-5.3-flash"; llm_timeout = ""
+        asr_model = ""; asr_timeout = ""
+        extra = '{"thinking":{"type":"disabled"}}' }
+    "DeepSeek" = @{
+        url = "https://api.deepseek.com/chat/completions"
+        llm_model = "deepseek-flash"; llm_timeout = "10000"
+        asr_model = ""; asr_timeout = ""
+        extra = '{"thinking":{"type":"disabled"}}' }
+}
+
+function Get-PresetNames {
+    # 模板名清单（对话框下拉序=插入序）
+    return @($Script:PlatformPresets.Keys)
+}
+
+function Invoke-PresetApply($Rows, $SelLlm, $SelAsr, [string]$name, [string]$key,
+                            [bool]$joinLlm, [bool]$joinAsr) {
+    # 模板落地（对齐 Linux lxconf.preset_apply 同语义）：地址/两角色模型/超时/extra
+    # 恒吸附模板固定值。同名平台已存在 → 参数刷新、key 有输入才覆盖、勾选保留并
+    # 按需补勾（换 key 即续用）；不存在 → 新建并按勾选入链。name 不在模板表=空白
+    # 平台（唯一命名 新平台/新平台2…，key 有输入随行）。join 仅在平台提供对应角色
+    # 模型时生效。集合参数化=GUI 与 SelfTest 共用（GUI 传 $Script:Rows/SelLlm/
+    # SelAsr，SelfTest 传探针集合）。返回 @{ created; msg; row }。
+    $key = "$key".Trim()
+    if (-not $Script:PlatformPresets.Contains($name)) {
+        $taken = @{}
+        foreach ($r in $Rows) { $t = ([string]$r.name).Trim(); if ($t -ne "") { $taken[$t] = $true } }
+        $nm, $i = "新平台", 2
+        while ($taken.ContainsKey($nm)) { $nm = "新平台$i"; $i++ }
+        $row = [PSCustomObject]@{ name = $nm; llm_model = ""; llm_timeout = ""
+                                  asr_model = ""; asr_timeout = ""
+                                  url = ""; key = $key; extra = "" }
+        [void]$Rows.Add($row)
+        return @{ created = $true; msg = "已新增「$nm」（空白，参数待填）"; row = $row }
+    }
+    $tpl = $Script:PlatformPresets[$name]
+    $row = $null
+    foreach ($r in $Rows) { if (([string]$r.name).Trim() -eq $name) { $row = $r; break } }
+    $created = $null -eq $row
+    if ($created) {
+        $row = [PSCustomObject]@{ name = $name; llm_model = ""; llm_timeout = ""
+                                  asr_model = ""; asr_timeout = ""
+                                  url = ""; key = $key; extra = "" }
+        [void]$Rows.Add($row)
+    } elseif ($key -ne "") {
+        $row.key = $key
+    }
+    $row.url = ([string]$tpl.url).Trim()
+    $row.llm_model = ([string]$tpl.llm_model).Trim()
+    $row.llm_timeout = ([string]$tpl.llm_timeout).Trim()
+    $row.asr_model = ([string]$tpl.asr_model).Trim()
+    $row.asr_timeout = ([string]$tpl.asr_timeout).Trim()
+    $row.extra = ([string]$tpl.extra).Trim()
+    $joined = @()
+    if ($joinLlm -and $row.llm_model -ne "" -and -not $SelLlm.Contains($name)) {
+        [void]$SelLlm.Add($name); $joined += "整理"
+    }
+    if ($joinAsr -and $row.asr_model -ne "" -and -not $SelAsr.Contains($name)) {
+        [void]$SelAsr.Add($name); $joined += "识别"
+    }
+    if ($created) {
+        $tail = if ($joined.Count -gt 0) { "并勾入" + ($joined -join "、") + "链" } else { "" }
+        $msg = "已新增「$name」（固定参数就位）" + $(if ($tail) { "，$tail" } else { "，未勾链" })
+        if ($key -eq "") { $msg += "；key 待填" }
+    } else {
+        $tail = if ($joined.Count -gt 0) { "并补勾入" + ($joined -join "、") + "链" } else { "勾选保留" }
+        $msg = "已刷新「$name」固定参数（$tail" +
+               $(if ($key -ne "") { "；key 已更新）" } else { "；key 未改动）" })
+    }
+    return @{ created = $created; msg = $msg; row = $row }
 }
 
 $Script:SelLlm = New-Object System.Collections.ArrayList
@@ -633,8 +719,47 @@ if ($SelfTest) {
     $ok = $ok -and ((Read-VoiceEditorConf) -eq $true)   # 新建文件含键=1
     Remove-Item $Script:InputConfPath -Force -ErrorAction SilentlyContinue
     $Script:InputConfPath = $origInput
+    # ---- 平台模板（2026-12-24 主人拍板三平台内置；对齐 Linux test_lxconf TestPresets）----
+    $prRows = New-Object System.Collections.ArrayList
+    $prLlm = New-Object System.Collections.ArrayList
+    $prAsr = New-Object System.Collections.ArrayList
+    # ① 新建入链：字段=模板固定值，按勾选入两链
+    $r1 = Invoke-PresetApply $prRows $prLlm $prAsr "MiMo Coding Plan" "sk-1" $true $true
+    $okP = $r1.created -and
+           ($r1.row.url -eq "https://token-plan-cn.xiaomimimo.com/v1/chat/completions") -and
+           ($r1.row.llm_model -eq "mimo-v2.6-flash") -and ($r1.row.llm_timeout -eq "10000") -and
+           ($r1.row.asr_model -eq "mimo-v2.5-asr") -and ($r1.row.asr_timeout -eq "25000") -and
+           ($r1.row.extra -eq '{"thinking":{"type":"disabled"}}') -and
+           ($prLlm.Count -eq 1) -and ($prAsr.Count -eq 1)
+    # ② 同名吸附：参数回模板、key 留空保留现值、勾选保留不重复
+    $prRows[0].url = "https://wrong/x"; $prRows[0].extra = ""
+    $r2 = Invoke-PresetApply $prRows $prLlm $prAsr "MiMo Coding Plan" "" $false $false
+    $okP = $okP -and (-not $r2.created) -and
+           ($prRows[0].url -eq "https://token-plan-cn.xiaomimimo.com/v1/chat/completions") -and
+           ($prRows[0].extra -eq '{"thinking":{"type":"disabled"}}') -and
+           ($prRows[0].key -eq "sk-1") -and ($prLlm.Count -eq 1) -and ($prAsr.Count -eq 1) -and
+           ($r2.msg -like "*key 未改动*")
+    # ③ 换 key 补勾：key 有输入才覆盖；移出后按需补勾
+    [void]$prAsr.Remove("MiMo Coding Plan")
+    $r3 = Invoke-PresetApply $prRows $prLlm $prAsr "MiMo Coding Plan" "sk-2" $false $true
+    $okP = $okP -and (-not $r3.created) -and ($prRows[0].key -eq "sk-2") -and
+           ($prAsr.Count -eq 1) -and ($r3.msg -like "*补勾*") -and ($r3.msg -like "*key 已更新*")
+    # ④ 空白平台=原直加行为：唯一命名 新平台/新平台2，join 无效不进链
+    $r4 = Invoke-PresetApply $prRows $prLlm $prAsr "空白平台" "" $true $true
+    $r5 = Invoke-PresetApply $prRows $prLlm $prAsr "空白平台" "" $true $true
+    $okP = $okP -and $r4.created -and $r5.created -and ($r4.row.name -eq "新平台") -and
+           ($r5.row.name -eq "新平台2") -and ($prRows.Count -eq 3) -and
+           ("$($r4.row.url)".Trim() -eq "") -and ($prLlm.Count -eq 1)
+    # ⑤ 三模板落两链端到端：GLM/DeepSeek 无识别角色 → 勾识别链无效
+    $r6 = Invoke-PresetApply $prRows $prLlm $prAsr "GLM Coding Plan" "sk-g" $true $true
+    $r7 = Invoke-PresetApply $prRows $prLlm $prAsr "DeepSeek" "sk-d" $true $true
+    $okP = $okP -and $r6.created -and $r7.created -and ($prLlm.Count -eq 3) -and
+           ($prAsr.Count -eq 1) -and ($prRows.Count -eq 5) -and
+           ($prRows[3].llm_model -eq "glm-5.3-flash") -and ($prRows[4].llm_model -eq "deepseek-flash") -and
+           ("$($prRows[3].asr_model)".Trim() -eq "") -and ((Get-PresetNames).Count -eq 3)
+    $ok = $ok -and $okP
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关 + 平台模板）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -1673,11 +1798,192 @@ $win.FindName("downBtn").Add_Click({
     $i = $grid.SelectedIndex
     if ($i -ge 0) { Swap-Rows $i ($i + 1) }
 })
-$win.FindName("addBtn").Add_Click({
-    [void]$Script:Rows.Add([PSCustomObject]@{ name = ""; llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = ""; url = ""; key = ""; extra = "" })
-    $grid.SelectedIndex = $grid.Items.Count - 1
-    $grid.ScrollIntoView($grid.SelectedItem)
-})
+# ---- 平台模板对话框（2026-12-24 主人拍板「三平台固定参数，贴 key 即用」；与 Linux
+#      settings/lingxi-settings.py PresetAddDialog 同语义）。深色控件=合并主窗
+#      $win.Resources（隐式 Button/TextBox/ComboBox 样式随字典生效，模板零复制）；
+#      对话框私有控件（标签/CheckBox/AccentBtn）在本 XAML 自带深色样式。事件处理
+#      器一律经 $Script:PresetDlg.FindName 取控件——处理器脚本块不捕获函数局部
+#      变量（PS 脚本块作用域坑），只有 $Script: 可靠。----
+$PresetDlgXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="新增平台" Width="560" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#202020"
+        FontFamily="Segoe UI Variable Text, Microsoft YaHei UI" FontSize="14">
+  <Window.Resources>
+    <SolidColorBrush x:Key="FgD" Color="#f2f2f2"/>
+    <SolidColorBrush x:Key="SubD" Color="#9d9d9d"/>
+    <Style x:Key="DlgLbl" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource FgD}"/>
+      <Setter Property="Margin" Value="0,14,0,6"/>
+    </Style>
+    <Style x:Key="DlgSub" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource SubD}"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <!-- 深色复选框（主窗无 CheckBox 用例；模板照 RadioButton 深色修法） -->
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{StaticResource FgD}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="box" Width="16" Height="16" CornerRadius="3" VerticalAlignment="Center"
+                      Background="#2d2d2d" BorderBrush="#4a4a4a" BorderThickness="1" Margin="0,0,8,0">
+                <Path x:Name="tick" Data="M3,8 L6.5,11.5 13,4" Stroke="#4cc2ff" StrokeThickness="2"
+                      Visibility="Hidden" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+              </Border>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="box" Property="BorderBrush" Value="#9d9d9d"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="AccentBtn" TargetType="Button">
+      <Setter Property="Background" Value="#4cc2ff"/>
+      <Setter Property="Foreground" Value="#111111"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="18,6"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding Background}" BorderThickness="1" CornerRadius="4">
+              <ContentPresenter Margin="{TemplateBinding Padding}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#6bceff"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#3aa8dd"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <StackPanel Margin="26,22,26,24">
+    <TextBlock Style="{StaticResource DlgLbl}" Margin="0,0,0,6" Text="平台模板"/>
+    <ComboBox x:Name="tpl" HorizontalAlignment="Stretch" Height="34"/>
+    <TextBlock x:Name="tplHint" Style="{StaticResource DlgSub}" Margin="0,5,0,0"/>
+    <TextBlock Style="{StaticResource DlgLbl}" Text="API KEY"/>
+    <Grid>
+      <PasswordBox x:Name="keyBox" Height="34" Background="#2d2d2d" Foreground="#f2f2f2"
+                   BorderBrush="#4a4a4a" CaretBrush="#f2f2f2" BorderThickness="1"
+                   Padding="8,6" VerticalContentAlignment="Center"/>
+      <TextBox x:Name="keyText" Height="34" Visibility="Collapsed" VerticalContentAlignment="Center"/>
+    </Grid>
+    <CheckBox x:Name="showKey" Content="显示 key 明文" Foreground="#9d9d9d" Margin="0,8,0,0"/>
+    <CheckBox x:Name="swLlm" Content="勾入整理链（模板提供整理模型才可用）" Margin="0,16,0,0"/>
+    <CheckBox x:Name="swAsr" Content="勾入识别链（模板提供识别模型才可用）" Margin="0,8,0,0"/>
+    <TextBlock Style="{StaticResource DlgSub}" Margin="0,12,0,0"
+               Text="已有同名平台 = 参数吸附回模板固定值，key 留空则保留现值、勾选不变（换 key 续用）。"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button x:Name="cancelBtn" Content="取消" Padding="18,6" Margin="0,0,10,0"/>
+      <Button x:Name="okBtn" Content="添加" Style="{StaticResource AccentBtn}"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
+'@
+
+function Update-PresetDialogTpl {
+    # 模板下拉联动：副标题（地址/角色摘要）+ 勾链开关灵敏度（模板无该角色即失灵，
+    # 同 Linux PresetAddDialog._on_tpl）
+    $d = $Script:PresetDlg
+    if ($null -eq $d) { return }
+    $tpl = $d.FindName("tpl")
+    if ($null -eq $tpl -or $null -eq $tpl.SelectedItem) { return }
+    $name = [string]$tpl.SelectedItem
+    $t = if ($Script:PlatformPresets.Contains($name)) { $Script:PlatformPresets[$name] } else { $null }
+    if ($t) {
+        $roles = @()
+        if (([string]$t.llm_model).Trim() -ne "") { $roles += "整理 $($t.llm_model)" }
+        if (([string]$t.asr_model).Trim() -ne "") { $roles += "识别 $($t.asr_model)" }
+        $d.FindName("tplHint").Text = ([string]$t.url).Trim() +
+            $(if ($roles.Count -gt 0) { "　·　" + ($roles -join " / ") } else { "" })
+    } else {
+        $d.FindName("tplHint").Text = "空白平台：参数待手填（原「新增平台」行为）"
+    }
+    foreach ($pair in @(@($d.FindName("swLlm"), "llm_model"), @($d.FindName("swAsr"), "asr_model"))) {
+        $has = ($null -ne $t) -and (([string]$t.($pair[1])).Trim() -ne "")
+        $pair[0].IsEnabled = $has
+        $pair[0].IsChecked = $has
+    }
+}
+
+function New-PresetDialog {
+    # 构建平台模板对话框并挂好事件（不显示）。返回窗口。
+    $Script:PresetDlg = [System.Windows.Markup.XamlReader]::Parse($PresetDlgXaml)
+    $Script:PresetDlg.Resources.MergedDictionaries.Add($win.Resources)
+    # 深色标题栏（同主窗：DWMWA_USE_IMMERSIVE_DARK_MODE，旧 build 19 新 build 20 双发）
+    $Script:PresetDlg.Add_SourceInitialized({
+        try {
+            $h = (New-Object System.Windows.Interop.WindowInteropHelper($Script:PresetDlg)).Handle
+            $one = [System.Int32]1
+            $null = [Win32.Dwm]::DwmSetWindowAttribute($h, 20, [ref]$one, 4)
+            $null = [Win32.Dwm]::DwmSetWindowAttribute($h, 19, [ref]$one, 4)
+        } catch { }
+    })
+    $tpl = $Script:PresetDlg.FindName("tpl")
+    foreach ($n in ((Get-PresetNames) + @("空白平台"))) { [void]$tpl.Items.Add($n) }
+    $tpl.Add_SelectionChanged({ Update-PresetDialogTpl })
+    $Script:PresetDlg.FindName("showKey").Add_Checked({
+        $Script:PresetDlg.FindName("keyText").Text = $Script:PresetDlg.FindName("keyBox").Password
+        $Script:PresetDlg.FindName("keyBox").Visibility = "Collapsed"
+        $Script:PresetDlg.FindName("keyText").Visibility = "Visible"
+    })
+    $Script:PresetDlg.FindName("showKey").Add_Unchecked({
+        $Script:PresetDlg.FindName("keyBox").Password = $Script:PresetDlg.FindName("keyText").Text
+        $Script:PresetDlg.FindName("keyText").Visibility = "Collapsed"
+        $Script:PresetDlg.FindName("keyBox").Visibility = "Visible"
+    })
+    $Script:PresetDlg.FindName("cancelBtn").Add_Click({ $Script:PresetDlg.Close() })
+    $Script:PresetDlg.FindName("okBtn").Add_Click({
+        $d = $Script:PresetDlg
+        if ($d.FindName("showKey").IsChecked) { $key = $d.FindName("keyText").Text }
+        else { $key = $d.FindName("keyBox").Password }
+        $res = Invoke-PresetApply $Script:Rows $Script:SelLlm $Script:SelAsr `
+            ([string]$d.FindName("tpl").SelectedItem) $key `
+            ([bool]$d.FindName("swLlm").IsChecked) ([bool]$d.FindName("swAsr").IsChecked)
+        if ($res.created) {
+            $grid.SelectedIndex = $grid.Items.Count - 1
+            $grid.ScrollIntoView($grid.SelectedItem)
+        } else {
+            # 已有行被吸附改值：PSCustomObject 无变更通知，手动刷网格
+            $grid.Items.Refresh()
+        }
+        $null = Save-All $res.msg
+        $d.Close()
+    })
+    $tpl.SelectedIndex = 0
+    return $Script:PresetDlg
+}
+
+function Show-PresetAddDialog {
+    [void](New-PresetDialog).ShowDialog()
+}
+
+# 「＋新增平台」→ 平台模板对话框（2026-12-24 主人拍板；「空白平台」选项内含原直加行为）
+$win.FindName("addBtn").Add_Click({ Show-PresetAddDialog })
 $win.FindName("delBtn").Add_Click({
     $i = $grid.SelectedIndex
     if ($i -lt 0) { return }
@@ -1707,7 +2013,9 @@ $grid.Add_CellEditEnding({ Save-All "清单已更新" | Out-Null })
 # 关窗保存只在真使用时挂——AutoSaveTest 的 Close() 会触发 Closing，彼时探针
 # 路径已还原为真路径而内存还是探针状态，实测把探针数据写进真清单（2026-12-21
 # 污染事故根因；恢复过程见 WINDOWS §9 四轮条目）
-if (-not $AutoSaveTest) {
+if (-not $AutoSaveTest -and -not $ProbeDlg) {
+    # ProbeDlg 探针关窗走 exit，不挂关窗保存（探针状态写真清单=污染重演，
+    # 2026-12-21 AutoSaveTest 事故同款防线）
     $win.Add_Closing({ Save-All "关窗保存" | Out-Null })
 }
 $win.Add_SourceInitialized({
@@ -1820,6 +2128,35 @@ if ($AutoSaveTest) {
         Write-Host "AutoSaveTest: PASS（迁移合并 + 清单保存 + 双链生成 + 排序/移出 + voice.json + 外部守卫）"; $win.Close(); exit 0
     }
     Write-Host "AutoSaveTest: FAIL（reg=$ok vjson=$vOk rejected=$rejected keptExternal=$keptExternal）"; $win.Close(); exit 1
+}
+
+# ---- 无 UI 平台模板对话框探针：构建不显示，核四项下拉 + 副标题/开关联动
+#      （同 Linux 无头探针口径；XAML 语法错在此即炸，不必实机开）----
+if ($ProbeDlg) {
+    $okD = $true
+    try {
+        $null = New-PresetDialog
+        $d = $Script:PresetDlg
+        $okD = $okD -and ($d.FindName("tpl").Items.Count -eq 4)
+        $d.FindName("tpl").SelectedIndex = 0   # MiMo Coding Plan
+        $okD = $okD -and ($d.FindName("swLlm").IsEnabled) -and ($d.FindName("swLlm").IsChecked) -and
+               ($d.FindName("swAsr").IsEnabled) -and ($d.FindName("swAsr").IsChecked) -and
+               ($d.FindName("tplHint").Text -like "*token-plan-cn.xiaomimimo.com*") -and
+               ($d.FindName("tplHint").Text -like "*mimo-v2.5-asr*")
+        $d.FindName("tpl").SelectedIndex = 1   # GLM Coding Plan（无识别角色 → 识别开关失灵）
+        $okD = $okD -and ($d.FindName("swLlm").IsEnabled) -and
+               (-not $d.FindName("swAsr").IsEnabled) -and (-not $d.FindName("swAsr").IsChecked) -and
+               ($d.FindName("tplHint").Text -like "*bigmodel.cn*")
+        $d.FindName("tpl").SelectedIndex = 2   # DeepSeek
+        $okD = $okD -and ($d.FindName("swLlm").IsEnabled) -and (-not $d.FindName("swAsr").IsEnabled)
+        $d.FindName("tpl").SelectedIndex = 3   # 空白平台
+        $okD = $okD -and (-not $d.FindName("swLlm").IsEnabled) -and (-not $d.FindName("swAsr").IsEnabled) -and
+               ($d.FindName("tplHint").Text -like "*空白平台*")
+    } catch {
+        Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
+    }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉 + 副标题/勾链开关联动）"; $win.Close(); exit 0 }
+    Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 
 [void]$win.ShowDialog()
