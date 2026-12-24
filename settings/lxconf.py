@@ -562,7 +562,9 @@ INPUT_KEY_SPECS: dict[str, dict] = {
     "语音本地识别": {"aliases": ("voice_local_asr",),
                    "comment": "# 语音本地识别（缺省 1）：0=转写跳过本地 whisper 直走云端识别链"},
     "语音本地端点": {"aliases": ("voice_local_asr_url",),
-                   "comment": "# 语音本地端点（缺省 http://127.0.0.1:9081）：本地识别服务地址；conf 优先于 env"},
+                   "comment": "# 语音本地端点（缺省 http://127.0.0.1:9081）：本地识别服务地址；conf 优先于 env；转写臂每轮现读=保存即生效"},
+    "语音本地超时毫秒": {"aliases": ("voice_local_asr_timeout_ms",),
+                     "comment": "# 语音本地超时毫秒（0=服务端默认 25000）：本地识别单次转写超时；只管本地臂，云端识别超时另有各平台「识别超时」列"},
     "语音双击毫秒": {"aliases": ("voice_double_tap_ms",),
                    "comment": "# 语音双击毫秒：双击左 Ctrl 开录的窗宽（缺省 500，0=禁开录）"},
 }
@@ -571,6 +573,7 @@ INPUT_DEFAULTS = {
     "scheme": "全拼", "fuzzy": "", "voice_multiline": True,
     "voice_organize_depth": "自动", "voice_deep_min_chars": 40,
     "voice_silence_stop_ms": 2000, "voice_editor": False, "voice_local_asr": True,
+    "voice_local_asr_timeout_ms": 0,
     "voice_double_tap_ms": 500, "voice_local_asr_url": "",
 }
 
@@ -638,6 +641,11 @@ def read_input_conf(paths: Paths) -> dict:
             cfg["voice_local_asr"] = _conf_bool(val, True, default=True)
         elif key in ("语音本地端点", "voice_local_asr_url"):
             cfg["voice_local_asr_url"] = val
+        elif key in ("语音本地超时毫秒", "voice_local_asr_timeout_ms"):
+            try:
+                cfg["voice_local_asr_timeout_ms"] = max(0, int(val))
+            except ValueError:
+                pass  # 坏值落缺省 0（server 同款：parse 失败 = None 落默认档）
         elif key in ("语音双击毫秒", "voice_double_tap_ms"):
             try:
                 cfg["voice_double_tap_ms"] = max(0, int(val))
@@ -934,16 +942,6 @@ def health_ok(base: str, timeout: float = 2.0) -> bool:
     return st == 200
 
 
-def _pgrep_first(name: str) -> Optional[int]:
-    try:
-        r = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True, timeout=5)
-        for tok in r.stdout.split():
-            return int(tok)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        pass
-    return None
-
-
 def _pgrep_all(name: str) -> str:
     """全部命中 PID（"a/b" 连写，win `Get-Process llama-server | Id -join "/"`
     同款）；无命中 → ""。llama-server 本机可能多实例（多端口并存），只报第一个
@@ -972,21 +970,63 @@ def _ss_listen_name(out: str, port: int) -> str:
     return ""
 
 
-def _listen_proc(base: str) -> str:
+def _listen_proc(base: str, default_port: int = 8080) -> str:
     """端点端口监听者「进程名（PID n）」（ss -tlnp，win Get-NetTCPConnection 同
-    职责）；端口取地址显式端口、缺省 8080。无本机 llama-server 进程而端口在听
-    = 隧道/远端形态（主人 12-24 令据此展示区分）。"""
+    职责）；端口取地址显式端口、缺省 default_port（逐键重排 8080 / 本地识别
+    9081，whisper_port 口径）。无本机对应进程而端口在听 = 隧道/远端形态
+    （主人 12-24 令据此展示区分）。"""
     try:
         port = urlparse(base).port
     except ValueError:
         port = None
     if not port:
-        port = 8080
+        port = default_port
     try:
         r = subprocess.run(["ss", "-tlnp"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return _ss_listen_name(r.stdout, port)
+
+
+def _proc_cmdline(pid: int) -> list[str]:
+    """/proc/<pid>/cmdline NUL 分隔参数表；进程消失/不可读 → []。"""
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return []
+    return [t.decode("utf-8", "replace") for t in raw.split(b"\0") if t]
+
+
+def _cmdline_opt(args: list[str], *flags: str) -> str:
+    """进程参数表取选项值：`-m X` 与 `--model=X` 两种写法都认（whisper.cpp
+    server：-m 模型 --port 端口，start-whisper-server.sh 同款）；无 → ""。"""
+    for i, a in enumerate(args):
+        for f in flags:
+            if a == f and i + 1 < len(args):
+                return args[i + 1]
+            if a.startswith(f + "="):
+                return a[len(f) + 1:]
+    return ""
+
+
+def _whisper_proc_model(pids: str, port: int) -> str:
+    """本机 whisper-server 现役模型路径（/proc cmdline 的 -m）：whisper-server
+    无 /v1/models（whisper.cpp 1.9.5 路由仅 /inference /load /health），现役
+    模型只能从进程命令行读。多实例按 --port 对号（无 --port = whisper.cpp
+    缺省 8080）；对不上号 → ""（宁缺毋张冠李戴）。"""
+    for tok in (pids or "").split("/"):
+        try:
+            pid = int(tok)
+        except ValueError:
+            continue
+        args = _proc_cmdline(pid)
+        try:
+            pport = int(_cmdline_opt(args, "--port") or 8080)
+        except ValueError:
+            pport = 8080
+        if pport == port:
+            return _cmdline_opt(args, "-m", "--model")
+    return ""
 
 
 def llama_status(paths: Paths, env: Optional[dict[str, str]] = None) -> dict:
@@ -1021,17 +1061,82 @@ def whisper_port(env: Optional[dict[str, str]] = None) -> int:
         return 9081
 
 
+def asr_base_url(paths: Paths, env: Optional[dict[str, str]] = None) -> str:
+    """本地识别现役基址（GUI 地址行与探测同源一值，对位 llama_base_url）：
+    input.conf「语音本地端点」> env LINGXI_VOICE_ASR_SERVER_URL（旧装机口径）
+    > http://127.0.0.1:9081。conf 优先 = 设置字段是用户显式意图（server
+    voice.rs 同款优先级）。"""
+    env = os.environ if env is None else env
+    url = (read_input_conf(paths).get("voice_local_asr_url") or "").strip()
+    if url:
+        return url.rstrip("/")
+    url = env.get("LINGXI_VOICE_ASR_SERVER_URL", "").strip()
+    if url:
+        return url.rstrip("/")
+    return f"http://127.0.0.1:{whisper_port(env)}"
+
+
 def whisper_status(paths: Paths, env: Optional[dict[str, str]] = None) -> dict:
-    port = whisper_port(env)
+    """本地识别服务只读状态（12-24 语音页本地模型组对齐逐键重排页；启停归
+    start-whisper-server.sh，设置界面不碰）。base=现役基址（asr_base_url
+    三级）；pid=本机全部 whisper-server（"a/b" 连写）；listener=端口监听者
+    （仅 pid 未命中才查，llama_status 同款）；proc_model=现役模型文件名
+    （/proc cmdline -m——whisper-server 无 /v1/models，多实例按 --port
+    对号）；model=配置模型绝对路径（resolve_whisper_model 三级）。"""
+    base = asr_base_url(paths, env)
+    try:
+        port = urlparse(base).port
+    except ValueError:
+        port = None
+    if not port:
+        port = whisper_port(env)
     model = resolve_whisper_model(paths, env)
+    running = health_ok(base, timeout=1.5)
+    pids = _pgrep_all("whisper-server")
+    listener = _listen_proc(base, default_port=whisper_port(env)) if (running and not pids) else ""
+    proc_model = Path(_whisper_proc_model(pids, port)).name if pids else ""
     return {
+        "base": base,
         "port": port,
         "installed": paths.whisper_server_bin.exists(),
-        "running": health_ok(f"http://127.0.0.1:{port}", timeout=1.5),
-        "pid": _pgrep_first("whisper-server"),
+        "running": running,
+        "pid": pids or None,
+        "listener": listener,
         "model": model,
+        "proc_model": proc_model,
         "model_items": whisper_model_items(paths, model),
     }
+
+
+def pid_status_text(st: dict, proc: str) -> str:
+    """「PID（自动识别）」行文案（逐键重排/语音两页共用，win 同款四态）：
+    本机进程 → PID a/b（本机 <proc>）；无本机进程而端口有监听者 → 疑似
+    隧道/远端；查不到监听进程名 → 监听进程未知；离线 → 未运行。"""
+    if not st.get("running"):
+        return "未运行"
+    pid = st.get("pid")
+    ll = (st.get("listener") or "").strip()
+    if pid:
+        return f"PID {pid}（本机 {proc}）"
+    if ll:
+        return f"无本机进程 · {ll} · 疑似隧道/远端"
+    return "监听进程未知"
+
+
+def whisper_model_text(st: dict) -> tuple[str, bool]:
+    """语音页「模型（自动识别）」行文案：现役（进程 -m 文件名）优先 → 配置
+    模型文件名（voice.json 三级）→ 在线「模型未知」/ 离线「待自动识别」。
+    返回 (文案, 是否灰字)：现役与配置同名（或仅有其一）=正常前景（现役即
+    事实/配置即意图）；仅现役且与配置不同名=灰字（配置值未经服务证实）。"""
+    if not st.get("running"):
+        return "未运行 · 待自动识别", True
+    pm = (st.get("proc_model") or "").strip()
+    cm = Path(st.get("model") or "").name.strip() if (st.get("model") or "").strip() else ""
+    if pm:
+        return pm, bool(cm) and pm != cm
+    if cm:
+        return cm, False
+    return "模型未知", True
 
 
 def spawn_detached(argv: list[str], env: Optional[dict[str, str]] = None) -> None:
@@ -1146,6 +1251,9 @@ def dry_run_report(paths: Paths, env: Optional[dict[str, str]] = None) -> str:
                f"  静音停={ic['voice_silence_stop_ms']}ms  多行提交={'开' if ic['voice_multiline'] else '关'}")
     out.append(f"  语音编辑窗={'开(确认制)' if ic['voice_editor'] else '关(直投,缺省)'}"
                f"  本地识别={'开' if ic['voice_local_asr'] else '关'}  双击毫秒={ic['voice_double_tap_ms']}")
+    out.append(f"  本地识别端点={ic['voice_local_asr_url'] or '(conf 未设→env/缺省)'}"
+               f"  本地超时毫秒={ic['voice_local_asr_timeout_ms'] or '(0=服务端默认)'}"
+               f"  现役基址={asr_base_url(paths, env)}")
     out.append("")
     ac = read_addon_conf(paths)
     out.append("== fcitx5 addon（lingxi.conf）==")
@@ -1167,7 +1275,17 @@ def dry_run_report(paths: Paths, env: Optional[dict[str, str]] = None) -> str:
     try:
         ws = whisper_status(paths, env)
         tip = "运行中" if ws["running"] else ("未安装" if not ws["installed"] else "未运行（转写走云端链）")
-        out.append(f"  :{ws['port']} whisper {tip}")
+        detail = ""
+        if ws["running"]:
+            bits = []
+            if ws.get("proc_model"):
+                bits.append(f"现役={ws['proc_model']}")
+            if ws.get("pid"):
+                bits.append(f"PID={ws['pid']}")
+            elif ws.get("listener"):
+                bits.append(f"监听={ws['listener']}")
+            detail = f" · {' '.join(bits)}" if bits else ""
+        out.append(f"  :{ws['port']} whisper {tip}{detail}（基址 {ws['base']}）")
     except Exception as e:  # noqa: BLE001
-        out.append(f"  :9081 whisper 探测失败：{e}")
+        out.append(f"  whisper 探测失败：{e}")
     return "\n".join(out)

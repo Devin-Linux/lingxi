@@ -1329,10 +1329,12 @@ def main():
     class FakeWhisper(threading.Thread):
         """假 whisper-server: /inference 回固定文本;/health 回 ok。
         2026-11-15 CLI 兜底层退役：假 ASR 统一为 HTTP 常驻 server 形态
-        （whisper-server 是唯一本地转写层）。"""
-        def __init__(self, text="嗯那个我们明天去公园吧"):
+        （whisper-server 是唯一本地转写层）。delay=响应延迟秒（12-24 语音页
+        本地端点轮：本地超时档位用例需要慢 ASR；缺省 0=既有段零扰动）。"""
+        def __init__(self, text="嗯那个我们明天去公园吧", delay=0.0):
             super().__init__(daemon=True)
             self.text = text
+            self.delay = delay
             import http.server
             outer = self
             class H(http.server.BaseHTTPRequestHandler):
@@ -1340,6 +1342,8 @@ def main():
                     n = int(self.headers.get("Content-Length", 0))
                     body = self.rfile.read(n)
                     asr_bodies.append((self.path, self.headers.get("Content-Type", ""), len(body)))
+                    if outer.delay:
+                        time.sleep(outer.delay)
                     payload = json.dumps({"text": outer.text}).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -2002,6 +2006,91 @@ def main():
     check("云端ASR: 未配置本地服务+云端链在场 → 启用门放宽语音可用（走云）",
           vb == "嗯那个我们明天去公园吧", f"commit={vb!r}")
     casr.stop()
+    os.remove(asr_chain)
+    restart_server()  # 恢复默认配置
+
+    # ---- [语音本地端点] input.conf 端点地址/超时热生效（12-24 语音页本地
+    # 模型组对齐轮）：conf「语音本地端点」> env 快照由转写臂每轮现读、
+    # 「语音本地超时毫秒」压 env 档位——运行中改 conf 不重启即生效。----
+    print("[语音本地端点] input.conf 端点地址/超时热生效（不重启 server）")
+    ep_conf = "/tmp/lingxi-e2e-local-endpoint.conf"
+    with open(ep_conf, "w", encoding="utf-8") as f:
+        f.write("# E2E: 本地端点专项（初版无端点键）\n语音编辑窗 = 0\n")
+    ws_a = FakeWhisper("本地甲说甲话")
+    ws_a.start()
+    while not hasattr(ws_a, "port"):
+        time.sleep(0.05)
+    ws_b = FakeWhisper("本地乙说乙话")
+    ws_b.start()
+    while not hasattr(ws_b, "port"):
+        time.sleep(0.05)
+    ws_slow = FakeWhisper("本地慢答", delay=2.0)
+    ws_slow.start()
+    while not hasattr(ws_slow, "port"):
+        time.sleep(0.05)
+
+    def ep_voice_commit():
+        c = cloud_asr_voice_commit()
+        e.pump(0.3)
+        return c
+
+    # ① conf 无端点键 → 走 env LINGXI_VOICE_ASR_SERVER_URL 快照（甲）
+    restart_server({**cloud_common,
+                    "LINGXI_VOICE_ASR_SERVER_URL": f"http://127.0.0.1:{ws_a.port}",
+                    "LINGXI_INPUT_CONF": ep_conf})
+    e.pump(0.5)
+    e.ic_events.clear()
+    e.key("a"); e.pump(0.3); e.key("Escape"); e.pump(0.3)  # 重连热身
+    c1 = ep_voice_commit()
+    check("本地端点: conf 无键 → 走 env 快照端点（甲）",
+          c1 == "本地甲说甲话", f"commit={c1!r}")
+
+    # ② 运行中写 conf 端点=乙，不重启 → 下次转写即用乙（每轮现读）
+    with open(ep_conf, "w", encoding="utf-8") as f:
+        f.write(f"# E2E: 本地端点专项\n语音编辑窗 = 0\n"
+                f"语音本地端点 = http://127.0.0.1:{ws_b.port}\n")
+    e.key("a"); e.pump(0.6); e.key("Escape"); e.pump(0.3)  # 驱动 poll_global（300ms 节流）
+    c2 = ep_voice_commit()
+    check("本地端点: 运行中改 conf 端点（乙）不重启 → 下次转写即用乙",
+          c2 == "本地乙说乙话", f"commit={c2!r}")
+
+    # ③ conf 端点清空（空值）→ 回落 env 快照（甲）
+    with open(ep_conf, "w", encoding="utf-8") as f:
+        f.write("# E2E: 本地端点专项\n语音编辑窗 = 0\n语音本地端点 =\n")
+    e.key("a"); e.pump(0.6); e.key("Escape"); e.pump(0.3)
+    c3 = ep_voice_commit()
+    check("本地端点: conf 端点清空 → 回落 env 快照（甲）",
+          c3 == "本地甲说甲话", f"commit={c3!r}")
+
+    # ④ conf 端点=慢 ASR（2s 才答）+「语音本地超时毫秒 = 300」+云端链在场
+    #    → 本地臂被 conf 300ms 掐断（env 3000 档本可容 2s）→ 云端兜底上屏。
+    #    链只在④在场：①②③若本地臂失灵，断链=commit None，断言不被云端掩盖。
+    casr_ep = CloudASR()
+    casr_ep.start()
+    while not hasattr(casr_ep, "port"):
+        time.sleep(0.05)
+    with open(asr_chain, "w", encoding="utf-8") as f:
+        f.write(f"[假云端ASR]\n名称 = 假云端ASR\n地址 = http://127.0.0.1:{casr_ep.port}\n"
+                "模型 = e2e-asr\nkey = e2e-asr-key\n")
+    restart_server({**cloud_common,
+                    "LINGXI_VOICE_ASR_SERVER_URL": f"http://127.0.0.1:{ws_a.port}",
+                    "LINGXI_VOICE_ASR_CLOUD": asr_chain,
+                    "LINGXI_INPUT_CONF": ep_conf})
+    e.pump(0.5)
+    e.ic_events.clear()
+    with open(ep_conf, "w", encoding="utf-8") as f:
+        f.write(f"# E2E: 本地端点专项（慢 ASR + conf 超时档）\n语音编辑窗 = 0\n"
+                f"语音本地端点 = http://127.0.0.1:{ws_slow.port}\n"
+                "语音本地超时毫秒 = 300\n")
+    e.key("a"); e.pump(0.6); e.key("Escape"); e.pump(0.3)
+    cloud_asr_hits.clear()
+    c4 = ep_voice_commit()
+    ok_hit4 = any(h[0] == "Bearer e2e-asr-key" and h[1] for h in cloud_asr_hits)
+    check("本地端点: conf 超时档 300ms 掐断慢 ASR（env 3000 被压过）→ 云端兜底上屏",
+          c4 == "嗯那个我们明天去公园吧" and ok_hit4,
+          f"commit={c4!r} hits={len(cloud_asr_hits)}")
+    ws_a.stop(); ws_b.stop(); ws_slow.stop(); casr_ep.stop()
+    os.remove(ep_conf)
     os.remove(asr_chain)
     restart_server()  # 恢复默认配置
 

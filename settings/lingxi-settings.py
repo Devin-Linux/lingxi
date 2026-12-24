@@ -13,10 +13,13 @@
   /v1/models，手填改 local-llm.conf 文件界面无入口、保存路径把 conf 现值原样
   传回不改写该字段；PID=pgrep 本机进程 / ss 端口监听者分辨隧道远端）；启停归
   「模型控制台」，灵犀设置不夺权不跳转；
-  本地 whisper 管理退出设置——「语音」页仅留「启用本地识别」开关（input.conf
-  「语音本地识别」）+「本地识别端点」字段（input.conf「语音本地端点」，缺省
-  http://127.0.0.1:9081，conf 优先于 env；模型选择/自启归 start-whisper-server.sh
-  与 voice.json）；「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
+  本地 whisper 启停/模型选择归 start-whisper-server.sh 与 voice.json——「语音」
+  页「语音识别 · 本地模型」组对齐逐键重排页（12-24 主人令「显示状态和本地
+  端点，本地端点按逐键重排逻辑设置」+ 单框拍板）：启用开关 + 状态行 + 地址/
+  模型（自动识别）/PID（自动识别）/超时（地址=input.conf「语音本地端点」、
+  超时=「语音本地超时毫秒」，conf 优先于 env，server 转写臂每轮现读=保存即
+  生效；现役模型读进程 -m〔whisper-server 无 /v1/models〕，配置模型手填位=
+  voice.json 界面无入口）；「模型配置」页仅云端清单（2026-12-24 主人拍板瘦身）；
 - 颜色交给系统主题（Yaru 深/浅随系统），不写自定义深色卡片——「按此系统 UI 设置」。
 
 用法:
@@ -515,15 +518,43 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.chain_asr = ChainList(self, "asr")
         g_cloud.add(self.chain_asr)
 
+        # 本地模型组（12-24 主人令「参考逐键重排设置，显示状态和本地端点，
+        # 本地端点按逐键重排逻辑设置」+ 单框拍板）：开关 + 状态行 + 地址/模型
+        # （自动识别）/PID（自动识别）/超时，与逐键重排页「本地端点」组同构。
+        # 启停归 start-whisper-server.sh（桌面「灵犀语音LLM」），设置界面不夺
+        # 权；现役模型读进程 -m（whisper-server 无 /v1/models），配置模型手填
+        # 位 = voice.json（界面无入口，对位逐键重排「手填模型改 conf 文件」红线）。
         g_local = Adw.PreferencesGroup(title="语音识别 · 本地模型")
         self.local_asr_switch = Adw.SwitchRow(
             title="启用本地识别",
             subtitle="关 = 转写直走云端识别链（不用停本地服务）")
         self.local_asr_switch.connect("notify::active", self._on_input_switch, "语音本地识别")
         g_local.add(self.local_asr_switch)
-        self.asr_endpoint = Adw.EntryRow(title="本地识别端点")
-        self.asr_endpoint.connect("changed", self._on_asr_endpoint)
+        self.asr_status = Adw.ActionRow(title="本地模型 :9081", subtitle="探测中…")
+        g_local.add(self.asr_status)
+        self.asr_endpoint = Adw.EntryRow(title="地址（含端口）")
+        self.asr_endpoint.connect("changed", self._on_local_asr)
         g_local.add(self.asr_endpoint)
+        self.asr_model = Adw.ActionRow(title="模型（自动识别）")
+        self.asr_model_val = Gtk.Label(label="探测中…", xalign=0,
+                                       ellipsize=Pango.EllipsizeMode.END)
+        self.asr_model_val.add_css_class("dim-label")
+        self.asr_model.add_suffix(self.asr_model_val)
+        g_local.add(self.asr_model)
+        self.asr_pid = Adw.ActionRow(title="PID（自动识别）")
+        self.asr_pid_val = Gtk.Label(label="探测中…", xalign=0,
+                                     ellipsize=Pango.EllipsizeMode.END)
+        self.asr_pid_val.add_css_class("dim-label")
+        self.asr_pid.add_suffix(self.asr_pid_val)
+        g_local.add(self.asr_pid)
+        self.asr_timeout = Adw.SpinRow.new_with_range(0, 120000, 500)
+        self.asr_timeout.set_title("超时（毫秒）")
+        self.asr_timeout.connect("changed", self._on_local_asr)
+        g_local.add(self.asr_timeout)
+        asr_note = Gtk.Label(xalign=0, wrap=True)
+        asr_note.add_css_class("dim-label")
+        asr_note.set_text("超时 0 = 服务端默认（25000 毫秒）。")
+        g_local.add(asr_note)  # 非行部件落组底（Adw 组的行箱之下，重排页同款）
 
         g3 = Adw.PreferencesGroup(title="语音输入整理")
         self.chain_llm = ChainList(self, "llm")
@@ -614,7 +645,11 @@ class SettingsWindow(Adw.ApplicationWindow):
             t = 0
         self.local_timeout.set_value(min(60000, max(0, t)))
         self.local_asr_switch.set_active(ic["voice_local_asr"])
-        self.asr_endpoint.set_text(ic["voice_local_asr_url"] or "http://127.0.0.1:9081")
+        # 地址行 = 现役基址（conf > env > 缺省 :9081，与探测同源一值——conf
+        # 未设时显示生效值而非空串）；超时 0 = 服务端默认档。模型/PID/状态行
+        # =只读自动识别展示位，由 _status_apply（5s 探测）定稿，此处不碰。
+        self.asr_endpoint.set_text(lxconf.asr_base_url(self.paths))
+        self.asr_timeout.set_value(ic["voice_local_asr_timeout_ms"])
         self.chain_llm.refresh()
         self.chain_asr.refresh()
         self.rebuild_platforms()
@@ -778,19 +813,28 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.toast("本地重排端点已保存（server 现读，保存即生效）")
         return False
 
-    def _on_asr_endpoint(self, row):
-        """本地识别端点逐键去抖落 input.conf（conf 优先于 env，热重载）。"""
+    def _on_local_asr(self, _e=None):
+        """地址/超时逐键去抖落 input.conf（conf 优先于 env；server 转写臂每轮
+        现读=保存即生效，不须重启，逐键重排端点同款语义）。"""
         if self._sync:
             return
         if self._key_src:
             GLib.source_remove(self._key_src)
+        self._key_src = GLib.timeout_add(500, self._write_local_asr)
 
-        def do():
-            self._key_src = 0
-            lxconf.set_input_key(self.paths, "语音本地端点", row.get_text().strip())
-            self.toast("已保存（保存即生效）：本地识别端点")
+    def _write_local_asr(self):
+        self._key_src = 0
+        if self._sync:
             return False
-        self._key_src = GLib.timeout_add(500, do)
+        lxconf.set_input_key(self.paths, "语音本地端点", self.asr_endpoint.get_text().strip())
+        # 超时只在显式改过（与 conf 现值不同）时落键——免得只改地址也冒出一行
+        # 超时键；0 = 显式「服务端默认」档（重排页超时同款写法）
+        cur = lxconf.read_input_conf(self.paths)["voice_local_asr_timeout_ms"]
+        val = int(self.asr_timeout.get_value())
+        if val != cur:
+            lxconf.set_input_key(self.paths, "语音本地超时毫秒", str(val))
+        self.toast("本地识别端点已保存（保存即生效）")
+        return False
 
 
     # ---------- 云端平台 ----------
@@ -878,7 +922,12 @@ class SettingsWindow(Adw.ApplicationWindow):
             llama["conf_model"] = lxconf.read_local_llm(self.paths)["model"]
         except Exception:
             llama["conf_model"] = ""
-        GLib.idle_add(self._status_apply, llama)
+        try:  # 语音页本地识别组（12-24 对齐轮）与重排页同一 5s 探测节奏
+            whisper = lxconf.whisper_status(self.paths)
+        except Exception:
+            whisper = {"running": False, "installed": False, "port": 9081,
+                       "pid": None, "listener": "", "model": "", "proc_model": ""}
+        GLib.idle_add(self._status_apply, llama, whisper)
 
     @staticmethod
     def _set_auto_val(lbl: Gtk.Label, txt: str, dim: bool):
@@ -891,7 +940,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         else:
             lbl.remove_css_class("dim-label")
 
-    def _status_apply(self, llama):
+    def _status_apply(self, llama, whisper):
         # 「状态」组单行（模型/PID 已有自己的行，不再重复）
         if llama["running"]:
             self.rerank_row.set_title("本地模型 :8080 · 运行中")
@@ -909,20 +958,31 @@ class SettingsWindow(Adw.ApplicationWindow):
             self._set_auto_val(self.local_model_val, pm or "模型未知", dim=True)
         else:
             self._set_auto_val(self.local_model_val, "未运行 · 待自动识别", dim=True)
-        # PID（自动识别）：本机 pgrep 到 llama-server → PID n；无本机进程但端口
-        # 有监听者 → 隧道/远端形态；查不到监听进程名 → 未知；离线 → 未运行
-        if llama["running"]:
-            pid = llama.get("pid")
-            ll = (llama.get("listener") or "").strip()
-            if pid:
-                txt = f"PID {pid}（本机 llama-server）"
-            elif ll:
-                txt = f"无本机进程 · {ll} · 疑似隧道/远端"
+        # PID（自动识别）：文案函数与语音页共用（四态：本机进程 / 疑似隧道
+        # 远端 / 监听进程未知 / 未运行）
+        self._set_auto_val(self.local_pid_val,
+                           lxconf.pid_status_text(llama, "llama-server"), dim=True)
+        # ---- 语音页「语音识别 · 本地模型」组（12-24 对齐逐键重排轮）----
+        port = whisper.get("port") or 9081
+        if whisper["running"]:
+            self.asr_status.set_title(f"本地模型 :{port} · 运行中")
+            if self.local_asr_switch.get_active():
+                self.asr_status.set_subtitle("")
             else:
-                txt = "监听进程未知"
+                self.asr_status.set_subtitle("「启用本地识别」已关——转写直走云端识别链")
+        elif not whisper.get("installed"):
+            self.asr_status.set_title(f"本地模型 :{port} · 未安装")
+            self.asr_status.set_subtitle(
+                "未安装本地识别运行时（scripts/install-voice.sh --cuda），转写走云端识别链")
         else:
-            txt = "未运行"
-        self._set_auto_val(self.local_pid_val, txt, dim=True)
+            self.asr_status.set_title(f"本地模型 :{port} · 未运行")
+            self.asr_status.set_subtitle("本地识别暂不可用（转写落云端识别链），云端链不受影响")
+        # 模型（自动识别）：现役（进程 -m）优先 → 配置模型（voice.json 三级）
+        # → 模型未知/待自动识别（whisper_model_text 定文案与灰字）
+        mt, mdim = lxconf.whisper_model_text(whisper)
+        self._set_auto_val(self.asr_model_val, mt, dim=mdim)
+        self._set_auto_val(self.asr_pid_val,
+                           lxconf.pid_status_text(whisper, "whisper-server"), dim=True)
         return False
 
 

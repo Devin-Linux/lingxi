@@ -41,6 +41,14 @@
 //! # 语音本地识别（2026-12-22，缺省开）：写 0 = 转写跳过本地 whisper
 //! # server 直走云端识别链（cloud-asr.conf），不用停 whisper-server 进程
 //! 语音本地识别 = 1
+//! # 语音本地端点（2026-12-24 端点字段化）：本地识别 whisper-server 基址
+//! # （如 http://127.0.0.1:9081）；conf > env LINGXI_VOICE_ASR_SERVER_URL，
+//! # 转写臂每轮现读=保存即生效（设置界面「语音」页「本地识别」组写入）
+//! 语音本地端点 = http://127.0.0.1:9081
+//! # 语音本地超时毫秒（12-24 语音页本地端点对齐轮）：本地转写单次超时档位；
+//! # 0/缺省 = 落 env LINGXI_VOICE_ASR_TIMEOUT_MS / 缺省 25000。只管本地臂，
+//! # 云端识别超时另有各平台「识别超时」列
+//! 语音本地超时毫秒 = 0
 //! ```
 //!
 //! 热重载：server 主流程在 Query 分发前调 `poll_global`（300ms 节流的
@@ -158,11 +166,24 @@ pub fn parse(text: &str) -> (InputCfg, Vec<String>) {
     (cfg, warnings)
 }
 
-/// 「语音本地端点」键扫描（2026-12-24 主人拍板端点字段化：设置界面
-/// 「本地识别端点」写入；非 InputCfg 字段——URL 只服务 voice 转写臂，
-/// 不进 core 引擎，经 Watch 镜像热重载）。空值/缺失 = None（调用方
-/// 落到 env 显式值或保持未配置）。与 parse 同款宽容：# 注释跳过、trim。
-pub fn scan_local_asr_url(text: &str) -> Option<String> {
+/// 「语音本地端点/超时」键扫描结果（voice 转写臂每轮调用现读——12-24
+/// 语音页本地端点对齐轮把消费点从启动期快照挪到转写臂，改 conf 保存即
+/// 生效，与逐键重排端点「server 每次调用现读」同款语义）。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LocalAsr {
+    /// 「语音本地端点」（首个非空命中）；缺失/空 = None（调用方落到 env
+    /// 显式值或保持未配置）。
+    pub url: Option<String>,
+    /// 「语音本地超时毫秒」（本地转写超时档位）；缺失/空值/坏值 = None
+    /// （调用方落 env LINGXI_VOICE_ASR_TIMEOUT_MS / 缺省 25000）。
+    pub timeout_ms: Option<u64>,
+}
+
+/// 「语音本地端点/超时」键扫描（2026-12-24 主人拍板端点字段化：设置界面
+/// 「本地识别」组写入；非 InputCfg 字段——只服务 voice 转写臂，不进 core
+/// 引擎，经 Watch 镜像热重载）。与 parse 同款宽容：# 注释跳过、trim。
+pub fn scan_local_asr(text: &str) -> LocalAsr {
+    let mut out = LocalAsr::default();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -170,15 +191,30 @@ pub fn scan_local_asr_url(text: &str) -> Option<String> {
         }
         if let Some((k, v)) = line.split_once('=') {
             let k = k.trim();
-            if k == "语音本地端点" || k.eq_ignore_ascii_case("voice_local_asr_url") {
-                let v = v.trim();
-                if !v.is_empty() {
-                    return Some(v.to_string());
-                }
+            let v = v.trim();
+            if (k == "语音本地端点" || k.eq_ignore_ascii_case("voice_local_asr_url"))
+                && out.url.is_none()
+                && !v.is_empty()
+            {
+                out.url = Some(v.to_string());
+            } else if (k == "语音本地超时毫秒"
+                || k.eq_ignore_ascii_case("voice_local_asr_timeout_ms"))
+                && out.timeout_ms.is_none()
+            {
+                // 空值/坏值 = None（落调用方缺省）；首个命中定档
+                out.timeout_ms = v.parse::<u64>().ok();
             }
         }
     }
-    None
+    out
+}
+
+/// 读配置文件的「语音本地端点/超时」两键（init 与 poll_global 共用；
+/// 不可读 = 全 None）。
+fn read_local_asr(path: &Path) -> LocalAsr {
+    std::fs::read_to_string(path)
+        .map(|t| scan_local_asr(&t))
+        .unwrap_or_default()
 }
 
 /// 读配置文件；不存在/不可读 → None（调用方保持缺省）。
@@ -207,6 +243,8 @@ struct Watch {
     voice_local_asr: bool,
     /// 「语音本地端点」（2026-12-24 端点字段化；voice 启用门/转写臂读取）。
     voice_local_asr_url: Option<String>,
+    /// 「语音本地超时毫秒」（12-24 语音页本地端点对齐轮；voice 转写臂读取）。
+    voice_local_asr_timeout_ms: Option<u64>,
 }
 
 /// LINGXI_INPUT_CONF 指定路径（双平台换机/测试用），未设走 default_path。
@@ -230,9 +268,7 @@ pub fn init(engine: &lingxi_core::Engine) {
         fuzzy_desc(cfg.fuzzy),
         path.display()
     );
-    let local_asr_url = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| scan_local_asr_url(&t));
+    let local_asr = read_local_asr(&path);
     let _ = WATCH.set(Mutex::new(Some(Watch {
         mtime: std::fs::metadata(&path).and_then(|m| m.modified()).ok(),
         last_poll: Instant::now(),
@@ -243,7 +279,8 @@ pub fn init(engine: &lingxi_core::Engine) {
         voice_silence_stop_ms: cfg.voice_silence_stop_ms,
         voice_editor: cfg.voice_editor,
         voice_local_asr: cfg.voice_local_asr,
-        voice_local_asr_url: local_asr_url,
+        voice_local_asr_url: local_asr.url,
+        voice_local_asr_timeout_ms: local_asr.timeout_ms,
     })));
 }
 
@@ -302,13 +339,22 @@ pub fn voice_local_asr() -> bool {
         .unwrap_or(true)
 }
 
-/// 「语音本地端点」（voice 启用门读取；未 init/键缺失/空值 = None——
-/// 调用方落 env 显式值。优先级 conf > env，见 voice.rs 装配处注释）。
+/// 「语音本地端点」（voice 转写臂每轮现读；未 init/键缺失/空值 = None——
+/// 调用方落 env 显式值。优先级 conf > env，见 voice.rs::pick_asr_server）。
 pub fn voice_local_asr_url() -> Option<String> {
     WATCH
         .get()
         .and_then(|s| s.lock().ok())
         .and_then(|g| g.as_ref().and_then(|w| w.voice_local_asr_url.clone()))
+}
+
+/// 「语音本地超时毫秒」（voice 转写臂每轮现读；未 init/键缺失/空值/坏值
+/// = None——调用方落 env LINGXI_VOICE_ASR_TIMEOUT_MS / 缺省 25000）。
+pub fn voice_local_asr_timeout_ms() -> Option<u64> {
+    WATCH
+        .get()
+        .and_then(|s| s.lock().ok())
+        .and_then(|g| g.as_ref().and_then(|w| w.voice_local_asr_timeout_ms))
 }
 
 /// Query 臂每次调用：300ms 节流 stat，mtime 变了重读 + set_input。
@@ -328,9 +374,9 @@ pub fn poll_global(engine: &lingxi_core::Engine) {
     w.mtime = mtime;
     if let Some(cfg) = load_file(&w.path) {
         engine.set_input(cfg);
-        w.voice_local_asr_url = std::fs::read_to_string(&w.path)
-            .ok()
-            .and_then(|t| scan_local_asr_url(&t));
+        let local_asr = read_local_asr(&w.path);
+        w.voice_local_asr_url = local_asr.url;
+        w.voice_local_asr_timeout_ms = local_asr.timeout_ms;
         w.voice_multiline = cfg.voice_multiline;
         w.voice_organize_depth = cfg.voice_organize_depth;
         w.voice_deep_min_chars = cfg.voice_deep_min_chars;
@@ -471,22 +517,54 @@ mod tests {
     fn scan_local_asr_url_cases() {
         // 2026-12-24 端点字段化：中文键/英文别名/注释与空值忽略
         assert_eq!(
-            scan_local_asr_url("语音本地端点 = http://127.0.0.1:9081\n"),
+            scan_local_asr("语音本地端点 = http://127.0.0.1:9081\n").url,
             Some("http://127.0.0.1:9081".to_string())
         );
         assert_eq!(
-            scan_local_asr_url("voice_local_asr_url = http://127.0.0.1:19081\n"),
+            scan_local_asr("voice_local_asr_url = http://127.0.0.1:19081\n").url,
             Some("http://127.0.0.1:19081".to_string())
         );
         // 注释行/空值/缺键 → None
-        assert_eq!(scan_local_asr_url("# 语音本地端点 = x\n"), None);
-        assert_eq!(scan_local_asr_url("语音本地端点 =\n"), None);
-        assert_eq!(scan_local_asr_url("方案 = 全拼\n"), None);
+        assert_eq!(scan_local_asr("# 语音本地端点 = x\n").url, None);
+        assert_eq!(scan_local_asr("语音本地端点 =\n").url, None);
+        assert_eq!(scan_local_asr("方案 = 全拼\n").url, None);
         // 首个非空命中
         assert_eq!(
-            scan_local_asr_url("语音本地端点 =\n语音本地端点 = http://a\n"),
+            scan_local_asr("语音本地端点 =\n语音本地端点 = http://a\n").url,
             Some("http://a".to_string())
         );
+    }
+
+    #[test]
+    fn scan_local_asr_timeout_cases() {
+        // 12-24 语音页本地端点对齐轮：超时键解析（中文/别名/缺省/坏值）
+        assert_eq!(scan_local_asr("").timeout_ms, None);
+        assert_eq!(
+            scan_local_asr("语音本地超时毫秒 = 5000\n").timeout_ms,
+            Some(5_000)
+        );
+        assert_eq!(
+            scan_local_asr("voice_local_asr_timeout_ms = 300\n").timeout_ms,
+            Some(300)
+        );
+        // 0 = 落调用方缺省（语义上留 Some(0) 还是 None 由 pick 层统一处理，
+        // 这里钉「解析层原样带出 0」：0 是显式写值）
+        assert_eq!(scan_local_asr("语音本地超时毫秒 = 0\n").timeout_ms, Some(0));
+        // 空值/坏值 → None
+        assert_eq!(scan_local_asr("语音本地超时毫秒 =\n").timeout_ms, None);
+        assert_eq!(scan_local_asr("语音本地超时毫秒 = 两秒\n").timeout_ms, None);
+        assert_eq!(scan_local_asr("# 语音本地超时毫秒 = 1\n").timeout_ms, None);
+        // 首个命中定档（后续同键行忽略）
+        assert_eq!(
+            scan_local_asr("语音本地超时毫秒 = 100\n语音本地超时毫秒 = 200\n").timeout_ms,
+            Some(100)
+        );
+        // 与端点键同文件互不干扰
+        let r = scan_local_asr(
+            "语音本地端点 = http://127.0.0.1:9081\n语音本地超时毫秒 = 8000\n",
+        );
+        assert_eq!(r.url.as_deref(), Some("http://127.0.0.1:9081"));
+        assert_eq!(r.timeout_ms, Some(8_000));
     }
 }
 

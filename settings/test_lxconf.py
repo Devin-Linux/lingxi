@@ -625,6 +625,142 @@ class TestLocalLlm(unittest.TestCase):
              lxconf._listen_proc) = orig
 
 
+class TestLocalAsrEndpoint(unittest.TestCase):
+    """语音页「语音识别 · 本地模型」对齐逐键重排轮（12-24 主人令）：现役基址
+    三级、进程 -m 现役模型（whisper-server 无 /v1/models）、PID 四态文案、
+    「语音本地超时毫秒」键。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="lxconf-asrep-"))
+        self.p = make_paths(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_asr_base_url_priority(self):
+        # conf > env LINGXI_VOICE_ASR_SERVER_URL > 缺省 :9081；去尾斜杠
+        self.assertEqual(lxconf.asr_base_url(self.p, env={}),
+                         "http://127.0.0.1:9081", "缺省 :9081")
+        self.assertEqual(lxconf.asr_base_url(self.p, env={"LINGXI_WHISPER_PORT": "9099"}),
+                         "http://127.0.0.1:9099", "LINGXI_WHISPER_PORT 改缺省端口")
+        self.assertEqual(
+            lxconf.asr_base_url(self.p, env={"LINGXI_VOICE_ASR_SERVER_URL": "http://127.0.0.1:19081/"}),
+            "http://127.0.0.1:19081", "env 兜底 + 去尾斜杠")
+        self.p.input_conf.write_text("语音本地端点 = http://127.0.0.1:19531/\n", encoding="utf-8")
+        self.assertEqual(
+            lxconf.asr_base_url(self.p, env={"LINGXI_VOICE_ASR_SERVER_URL": "http://env.example"}),
+            "http://127.0.0.1:19531", "conf 压过 env + 去尾斜杠")
+
+    def test_cmdline_opt_and_whisper_proc_model(self):
+        args = ["whisper-server", "-m", "/models/big.bin", "--host", "127.0.0.1",
+                "--port", "9081", "-l", "zh"]
+        self.assertEqual(lxconf._cmdline_opt(args, "-m", "--model"), "/models/big.bin")
+        self.assertEqual(lxconf._cmdline_opt(["x", "--model=/a.bin"], "-m", "--model"), "/a.bin")
+        self.assertEqual(lxconf._cmdline_opt(["x"], "-m"), "")
+        # 多实例按 --port 对号（无 --port = whisper.cpp 缺省 8080）；对不上号=空
+        orig = lxconf._proc_cmdline
+        try:
+            lxconf._proc_cmdline = lambda pid: {
+                11: ["whisper-server", "-m", "/a/one.bin", "--port", "9081"],
+                12: ["whisper-server", "-m", "/b/two.bin"],  # 无 --port → 8080
+            }[pid]
+            self.assertEqual(lxconf._whisper_proc_model("11/12", 9081), "/a/one.bin")
+            self.assertEqual(lxconf._whisper_proc_model("11/12", 8080), "/b/two.bin")
+            self.assertEqual(lxconf._whisper_proc_model("11/12", 9999), "",
+                             "对不上号=空（宁缺毋张冠李戴）")
+        finally:
+            lxconf._proc_cmdline = orig
+
+    def test_whisper_status_wiring(self):
+        # 在线 + 本机进程命中：不查监听者、带现役模型；无本机进程才查监听者；
+        # 离线都不查（llama_status 同款口径）
+        orig = (lxconf.health_ok, lxconf._pgrep_all, lxconf._listen_proc,
+                lxconf._proc_cmdline)
+        try:
+            lxconf.health_ok = lambda *a, **k: True
+            lxconf._pgrep_all = lambda *a, **k: "33/34"
+            lxconf._listen_proc = lambda *a, **k: "sshd（PID 9）"
+            lxconf._proc_cmdline = lambda pid: [
+                "whisper-server", "-m", "/m/ggml-large-v3-turbo-q5_0.bin",
+                "--port", "9081"]
+            st = lxconf.whisper_status(self.p, env={})
+            self.assertTrue(st["running"])
+            self.assertEqual(st["pid"], "33/34", "多实例 a/b 连写")
+            self.assertEqual(st["listener"], "", "本机进程命中不查监听者")
+            self.assertEqual(st["proc_model"], "ggml-large-v3-turbo-q5_0.bin")
+            self.assertEqual(st["base"], "http://127.0.0.1:9081")
+            lxconf._pgrep_all = lambda *a, **k: ""
+            st = lxconf.whisper_status(self.p, env={})
+            self.assertIsNone(st["pid"])
+            self.assertEqual(st["listener"], "sshd（PID 9）", "无本机进程才查监听者")
+            lxconf.health_ok = lambda *a, **k: False
+            lxconf._listen_proc = lambda *a, **k: self.fail("离线不得查监听者")
+            st = lxconf.whisper_status(self.p, env={})
+            self.assertFalse(st["running"])
+            self.assertEqual(st["listener"], "")
+        finally:
+            (lxconf.health_ok, lxconf._pgrep_all, lxconf._listen_proc,
+             lxconf._proc_cmdline) = orig
+
+    def test_pid_status_text_four_states(self):
+        self.assertEqual(lxconf.pid_status_text({"running": False}, "whisper-server"),
+                         "未运行")
+        self.assertEqual(
+            lxconf.pid_status_text({"running": True, "pid": "5/6", "listener": ""},
+                                   "whisper-server"),
+            "PID 5/6（本机 whisper-server）")
+        self.assertEqual(
+            lxconf.pid_status_text({"running": True, "pid": None,
+                                    "listener": "sshd（PID 9）"}, "whisper-server"),
+            "无本机进程 · sshd（PID 9） · 疑似隧道/远端")
+        self.assertEqual(
+            lxconf.pid_status_text({"running": True, "pid": None, "listener": ""},
+                                   "whisper-server"),
+            "监听进程未知")
+
+    def test_whisper_model_text_priority(self):
+        # 离线 → 待识别
+        self.assertEqual(lxconf.whisper_model_text({"running": False}),
+                         ("未运行 · 待自动识别", True))
+        # 现役（进程 -m）优先；同名 = 正常前景
+        st = {"running": True, "proc_model": "big.bin", "model": "/m/big.bin"}
+        self.assertEqual(lxconf.whisper_model_text(st), ("big.bin", False))
+        # 现役与配置不同名 = 灰字（配置值未经服务证实）
+        st["model"] = "/m/other.bin"
+        self.assertEqual(lxconf.whisper_model_text(st), ("big.bin", True))
+        # 仅配置模型 = 正常前景；在线无模型 = 模型未知灰字
+        self.assertEqual(lxconf.whisper_model_text(
+            {"running": True, "proc_model": "", "model": "/m/c.bin"}), ("c.bin", False))
+        self.assertEqual(lxconf.whisper_model_text(
+            {"running": True, "proc_model": "", "model": ""}), ("模型未知", True))
+
+    def test_timeout_key_parse_and_roundtrip(self):
+        self.assertEqual(lxconf.read_input_conf(self.p)["voice_local_asr_timeout_ms"],
+                         0, "缺省 0=服务端默认")
+        self.p.input_conf.write_text("语音本地超时毫秒 = 8000\n", encoding="utf-8")
+        self.assertEqual(lxconf.read_input_conf(self.p)["voice_local_asr_timeout_ms"], 8000)
+        self.p.input_conf.write_text("voice_local_asr_timeout_ms = 两秒\n", encoding="utf-8")
+        self.assertEqual(lxconf.read_input_conf(self.p)["voice_local_asr_timeout_ms"],
+                         0, "坏值落 0（server parse 失败=默认档同款）")
+        # 写入回路：无该键的文件文末追加带注释；别名行原位收敛为规范键
+        self.p.input_conf.write_text("方案 = 全拼\n", encoding="utf-8")
+        lxconf.set_input_key(self.p, "语音本地超时毫秒", "500")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertIn("方案 = 全拼", text)
+        self.assertIn("语音本地超时毫秒 = 500", text)
+        self.assertIn("# 语音本地超时毫秒", text)
+        lxconf.set_input_key(self.p, "语音本地超时毫秒", "0")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertEqual(text.count("语音本地超时毫秒 ="), 1)
+        self.assertNotIn("语音本地超时毫秒 = 500", text)
+        # 别名键收敛：写英文别名文件 → 规范键原位替换（不追加新行）
+        self.p.input_conf.write_text("voice_local_asr_timeout_ms = 300\n", encoding="utf-8")
+        lxconf.set_input_key(self.p, "语音本地超时毫秒", "600")
+        text = self.p.input_conf.read_text(encoding="utf-8")
+        self.assertNotIn("voice_local_asr_timeout_ms", text)
+        self.assertIn("语音本地超时毫秒 = 600", text)
+
+
 class TestFuzzy(unittest.TestCase):
     def test_roundtrip(self):
         all_on, groups = fuzzy_parse("all")
