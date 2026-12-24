@@ -440,6 +440,81 @@ def chain_rows(store: Store, role: str) -> list[dict]:
     return rows
 
 
+# ---------- 平台模板（固定参数：2026-12-24 主人拍板——三平台内置，下次只贴 key）----------
+
+PLATFORM_PRESETS: dict[str, dict] = {
+    "MiMo Coding Plan": {
+        "url": "https://token-plan-cn.xiaomimimo.com/v1/chat/completions",
+        "llm_model": "mimo-v2.6-flash", "llm_timeout": "10000",
+        "asr_model": "mimo-v2.5-asr", "asr_timeout": "25000",
+        "extra": '{"thinking":{"type":"disabled"}}',
+    },
+    "GLM Coding Plan": {
+        "url": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+        "llm_model": "glm-5.3-flash",
+        "extra": '{"thinking":{"type":"disabled"}}',
+    },
+    "DeepSeek": {
+        "url": "https://api.deepseek.com/chat/completions",
+        "llm_model": "deepseek-flash", "llm_timeout": "10000",
+        "extra": '{"thinking":{"type":"disabled"}}',
+    },
+}
+
+
+def preset_names() -> list[str]:
+    """模板名清单（GUI 下拉序=插入序）。"""
+    return list(PLATFORM_PRESETS)
+
+
+def preset_apply(store: Store, name: str, key: str,
+                 join_llm: bool, join_asr: bool) -> tuple[bool, str]:
+    """模板落地：地址/两角色模型/超时/extra 恒吸附模板固定值。同名平台已存在
+    → 参数刷新、key 有输入才覆盖、勾选保留并按需补勾（换 key 即续用）；
+    不存在 → 新建并按勾选入链。name 不在模板表 = 空白平台（原「新增平台」
+    行为：唯一命名空行，join 无效）。join 仅在模板提供对应角色时生效。
+    返回 (是否新建, 提示语)。"""
+    key = key.strip()
+    if name not in PLATFORM_PRESETS:
+        taken = {(r.get("sec", "") or "").strip() for r in store.registry}
+        taken |= {(r.get("name", "") or "").strip() for r in store.registry}
+        nm, i = "新平台", 2
+        while nm in taken:
+            nm = f"新平台{i}"
+            i += 1
+        store.registry.append(conf_row(sec=nm, name=nm, key=key))
+        return True, f"已新增「{nm}」（空白，参数待填）"
+    p = find_platform(store.registry, name=name)
+    created = p is None
+    if created:
+        p = conf_row(sec=name, name=name, key=key)
+        store.registry.append(p)
+    elif key:
+        p["key"] = key
+    p["url"] = PLATFORM_PRESETS[name]["url"]
+    p["llm_model"] = PLATFORM_PRESETS[name].get("llm_model", "")
+    p["llm_timeout"] = PLATFORM_PRESETS[name].get("llm_timeout", "")
+    p["asr_model"] = PLATFORM_PRESETS[name].get("asr_model", "")
+    p["asr_timeout"] = PLATFORM_PRESETS[name].get("asr_timeout", "")
+    p["extra"] = PLATFORM_PRESETS[name].get("extra", "")
+    joined: list[str] = []
+    if join_llm and p["llm_model"].strip() and not any(s is p for s in store.sel_llm):
+        store.sel_llm.append(p)
+        joined.append("整理")
+    if join_asr and p["asr_model"].strip() and not any(s is p for s in store.sel_asr):
+        store.sel_asr.append(p)
+        joined.append("识别")
+    if created:
+        tail = "并勾入" + "、".join(joined) + "链" if joined else ""
+        msg = f"已新增「{name}」（固定参数就位）" + ("，" + tail if tail else "，未勾链")
+        if not key:
+            msg += "；key 待填"
+    else:
+        tail = "并补勾入" + "、".join(joined) + "链" if joined else "勾选保留"
+        msg = f"已刷新「{name}」固定参数（{tail}" + ("；key 已更新）" if key else "；key 未改动）")
+    return created, msg
+
+
 def save_all(paths: Paths, store: Store, why: str = "") -> tuple[bool, list[str]]:
     """清单落盘 + 按勾选态生成两条服务链。清单外部改动=拒绝整次保存（硬守卫）；
     两链=生成物，外部改过 → 跳过重生成并提示（软守卫，重开收编）。"""

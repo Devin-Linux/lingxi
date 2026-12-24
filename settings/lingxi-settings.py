@@ -265,6 +265,83 @@ class HotkeyCapture(Adw.Dialog):
         return True
 
 
+class PresetAddDialog(Adw.Dialog):
+    """新增平台对话框（2026-12-24 主人拍板：三平台固定参数模板内置，贴 key
+    即用）。选模板=地址/模型/超时/extra 自动就位；「空白平台」=原直加空行
+    行为。同名平台已存在=参数吸附回模板固定值、key 留空保留现值、勾选保留。"""
+
+    def __init__(self, win: "SettingsWindow"):
+        super().__init__(title="新增平台")
+        self.win = win
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                      margin_top=24, margin_bottom=24, margin_start=24, margin_end=24)
+        grp = Adw.PreferencesGroup()
+        self.tpl = Adw.ComboRow(title="平台模板")
+        m = Gtk.StringList()
+        for n in (*lxconf.preset_names(), "空白平台"):
+            m.append(n)
+        self.tpl.set_model(m)
+        self.tpl.connect("notify::selected", self._on_tpl)
+        grp.add(self.tpl)
+        self.key = Adw.PasswordEntryRow(title="API KEY")
+        grp.add(self.key)
+        self.sw_llm = Adw.SwitchRow(title="勾入整理链")
+        grp.add(self.sw_llm)
+        self.sw_asr = Adw.SwitchRow(title="勾入识别链")
+        grp.add(self.sw_asr)
+        box.append(grp)
+        hint = Gtk.Label(xalign=0, wrap=True)
+        hint.add_css_class("dim-label")
+        hint.set_text("已有同名平台 = 参数吸附回模板固定值，key 留空则保留现值、勾选不变。")
+        box.append(hint)
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8,
+                       halign=Gtk.Align.END, valign=Gtk.Align.END)
+        cancel = Gtk.Button(label="取消")
+        cancel.add_css_class("flat")
+        cancel.connect("clicked", lambda _b: self.close())
+        add = Gtk.Button(label="添加")
+        add.add_css_class("suggested-action")
+        add.connect("clicked", self._on_add)
+        btns.append(cancel)
+        btns.append(add)
+        box.append(btns)
+        self.set_child(box)
+        self.set_content_width(560)
+        self.set_content_height(340)
+        self._on_tpl()
+
+    def _tpl_name(self) -> str:
+        item = self.tpl.get_selected_item()
+        return item.get_string() if item is not None else "空白平台"
+
+    def _on_tpl(self, *_a):
+        name = self._tpl_name()
+        tpl = lxconf.PLATFORM_PRESETS.get(name)
+        if tpl:
+            roles = []
+            if tpl.get("llm_model"):
+                roles.append("整理 " + tpl["llm_model"])
+            if tpl.get("asr_model"):
+                roles.append("识别 " + tpl["asr_model"])
+            self.tpl.set_subtitle(tpl["url"] + ("　·　" + " / ".join(roles) if roles else ""))
+        else:
+            self.tpl.set_subtitle("空白平台：参数待手填（原「新增平台」行为）")
+        for sw, rk in ((self.sw_llm, "llm_model"), (self.sw_asr, "asr_model")):
+            has = bool(tpl and tpl.get(rk))
+            sw.set_sensitive(has)
+            sw.set_active(has)
+
+    def _on_add(self, _b):
+        _created, msg = lxconf.preset_apply(
+            self.win.store, self._tpl_name(), self.key.get_text(),
+            self.sw_llm.get_active(), self.sw_asr.get_active())
+        self.win.save(msg)
+        self.win.rebuild_platforms()
+        self.win.chain_llm.refresh()
+        self.win.chain_asr.refresh()
+        self.close()
+
+
 class SettingsWindow(Adw.ApplicationWindow):
     def __init__(self, app, store=None):
         super().__init__(application=app, title="灵犀输入法设置")
@@ -693,16 +770,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # ---------- 云端平台 ----------
     def _on_add_platform(self, _b):
-        reg = self.store.registry
-        taken = {r.get("sec", "").strip() for r in reg}
-        taken |= {r.get("name", "").strip() for r in reg}
-        base, i, name = "新平台", 2, "新平台"
-        while name in taken:
-            name = f"{base}{i}"
-            i += 1
-        reg.append(lxconf.conf_row(sec=name, name=name))
-        self.rebuild_platforms()
-        self.save("新增平台")
+        PresetAddDialog(self).present(self)
 
     def move_platform(self, prow: PlatformRow, delta: int):
         reg = self.store.registry

@@ -22,8 +22,8 @@ sys.path.insert(0, str(sys_dir))
 
 import lxconf  # noqa: E402
 from lxconf import (Paths, conf_row, chain_rows, extra_error, find_platform,
-                    fuzzy_parse, fuzzy_spec, load_all, move_sel, prune_sel,
-                    read_addon_conf, read_conf_file, read_input_conf,
+                    fuzzy_parse, fuzzy_spec, load_all, move_sel, preset_apply,
+                    prune_sel, read_addon_conf, read_conf_file, read_input_conf,
                     read_local_llm, read_voice_json, save_all, save_conf_file,
                     set_input_key, set_voice_local_asr, set_voice_model,
                     write_addon_keys, write_local_llm)
@@ -663,6 +663,80 @@ class TestAddPlatformPersist(unittest.TestCase):
         store2 = load_all(self.p, migrate_write=False)
         names = [r.get("name", "") for r in store2.registry]
         self.assertIn("新平台", names)
+
+
+class TestPresets(unittest.TestCase):
+    """平台模板（2026-12-24 主人拍板：三平台固定参数，贴 key 即用）。"""
+
+    def setUp(self):
+        self.store = lxconf.Store(registry=[], sel_llm=[], sel_asr=[], mtimes={})
+
+    def test_preset_creates_and_joins(self):
+        created, msg = preset_apply(self.store, "MiMo Coding Plan", "sk-x",
+                                    join_llm=True, join_asr=True)
+        self.assertTrue(created)
+        self.assertIn("已新增", msg)
+        p = find_platform(self.store.registry, name="MiMo Coding Plan")
+        tpl = lxconf.PLATFORM_PRESETS["MiMo Coding Plan"]
+        self.assertEqual(p["url"], tpl["url"])
+        self.assertEqual(p["llm_model"], "mimo-v2.6-flash")
+        self.assertEqual(p["asr_model"], "mimo-v2.5-asr")
+        self.assertEqual(p["key"], "sk-x")
+        self.assertEqual(p["extra"], '{"thinking":{"type":"disabled"}}')
+        self.assertEqual(sel_names(self.store.sel_llm), ["MiMo Coding Plan"])
+        self.assertEqual(sel_names(self.store.sel_asr), ["MiMo Coding Plan"])
+
+    def test_preset_refresh_snaps_params_keeps_key_and_sel(self):
+        # 已有同名平台：参数漂移 + 已勾入整理链
+        p = conf_row(sec="DeepSeek", name="DeepSeek", url="https://proxy.example/x",
+                     llm_model="自定义", key="old-key")
+        self.store.registry.append(p)
+        self.store.sel_llm.append(p)
+        created, msg = preset_apply(self.store, "DeepSeek", "", join_llm=False,
+                                    join_asr=False)
+        self.assertFalse(created)
+        self.assertIn("key 未改动", msg)
+        tpl = lxconf.PLATFORM_PRESETS["DeepSeek"]
+        self.assertEqual(p["url"], tpl["url"], "参数吸附回固定值")
+        self.assertEqual(p["llm_model"], "deepseek-flash")
+        self.assertEqual(p["key"], "old-key", "key 留空=保留现值")
+        self.assertEqual(sel_names(self.store.sel_llm), ["DeepSeek"], "勾选保留")
+
+    def test_preset_refresh_updates_key_and_rejoins(self):
+        p = conf_row(sec="DeepSeek", name="DeepSeek", key="old", llm_model="deepseek-flash")
+        self.store.registry.append(p)  # 未勾链
+        created, msg = preset_apply(self.store, "DeepSeek", "new-key",
+                                    join_llm=True, join_asr=False)
+        self.assertFalse(created)
+        self.assertIn("key 已更新", msg)
+        self.assertEqual(p["key"], "new-key")
+        self.assertEqual(sel_names(self.store.sel_llm), ["DeepSeek"], "补勾入整理链")
+        self.assertEqual(self.store.sel_asr, [], "模板无识别角色则不入识别链")
+
+    def test_preset_blank_behaves_like_old_add(self):
+        created, msg = preset_apply(self.store, "空白平台", "", join_llm=True,
+                                    join_asr=True)
+        self.assertTrue(created)
+        self.assertIn("待填", msg)
+        self.assertEqual([r["name"] for r in self.store.registry], ["新平台"])
+        self.assertEqual(self.store.sel_llm, [], "空白平台不进链")
+
+    def test_presets_save_into_chains(self):
+        for nm, j_asr in (("MiMo Coding Plan", True), ("GLM Coding Plan", False),
+                          ("DeepSeek", False)):
+            preset_apply(self.store, nm, f"key-{nm[:4]}", join_llm=True, join_asr=j_asr)
+        tmp = Path(tempfile.mkdtemp(prefix="lxconf-preset-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        pp = make_paths(tmp)
+        ok, warns = save_all(pp, self.store, "preset-save")
+        self.assertTrue(ok, warns)
+        self.assertEqual(warns, [])
+        llm = read_conf_file(pp.cloud_llm)
+        self.assertEqual([r["name"] for r in llm],
+                         ["MiMo Coding Plan", "GLM Coding Plan", "DeepSeek"])
+        asr = read_conf_file(pp.cloud_asr)
+        self.assertEqual([r["name"] for r in asr], ["MiMo Coding Plan"])
+        self.assertEqual(asr[0]["model"], "mimo-v2.5-asr")
 
 
 if __name__ == "__main__":
