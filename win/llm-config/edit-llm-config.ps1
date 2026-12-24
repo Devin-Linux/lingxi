@@ -3,9 +3,12 @@
 #   布局单位=设备无关像素，DPI/缩放由系统处理（彻底终结 WinForms 三轮裁切史）；
 #   深色主题（主人 UI 配色拍板黑色系）+ 圆角/深色标题栏走系统；窗口可拉伸。
 #   三页版（2026-12-24 主人令：原「大模型」页按功能拆分——语音是一个整体功能）：
-#   页1「逐键重排」= 状态行（:8080 只读探测——启停归页3 开关，Linux A31「不夺权」
-#     同哲学）+ 本地端点（local-llm.conf 首节 地址/模型/超时，server 每次调用
-#     现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」对齐）；
+#   页1「逐键重排」= 状态行（「:8080 · 运行中/未运行」单行，5s 定时探测——
+#     启停归页3 开关，Linux A31「不夺权」同哲学）+ 本地端点（local-llm.conf
+#     首节 地址/超时可编辑、模型/PID=只读自动识别〔模型 conf 现值优先，手填改
+#     文件；PID 报本机进程或端口监听者=一眼分辨 SSH 隧道/本地模型〕，server
+#     每次调用现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」
+#     对齐、同日追加「模型按端口自动识别」+「PID 段自动识别」）；
 #   页2「语音」= ① 语音识别 / ② 语音输入整理 / ③ 上屏方式（直接上屏=缺省，
 #     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
 #     server 热重载，保存即生效）；
@@ -24,9 +27,9 @@
 #     （不拉起，页3 开关管启停）；语音页 服务未运行时框内显示「当前本地模型未
 #     运行」提示（2026-12-22 主人令）；「浏览…」在页3（任意 ggml），语音页① 只
 #     做选择（2026-12-23 主人令）。
-#   逐键级仅本地可行（2026-11-22 实测定案）不变；端点/模型现可配（Linux 同款
-#     local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、超时
-#     0=留空=服务端默认 250ms）；win 1.7B 仍常驻 :8080 = A9 唯一消费方。语音
+#   逐键级仅本地可行（2026-11-22 实测定案）不变；端点可配、模型自动识别（Linux
+#     同款 local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、
+#     超时 0=留空=服务端默认 250ms）；win 1.7B 仍常驻 :8080 = A9 唯一消费方。语音
 #     整理已纯云端化（本地退路撤除）。
 # 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
 #   改过则跳过重生成并提示，重开编辑器收编。
@@ -503,7 +506,8 @@ function Write-VoiceEditorConf([bool]$on) {
 $LocalLlmHeaderLines = @(
     "# 灵犀逐键重排本地端点（server 每次调用现读首节，保存即生效）。",
     "# 地址 = 基址（含端口；server 缺省拼 /v1/chat/completions，显式路径按完整",
-    "#   请求路径用）；模型留空 = 请求体不带 model（本地 llama-server 口径）；",
+    "#   请求路径用）；模型留空 = 请求体不带 model（本地 llama-server 口径，",
+    "#   缺省推荐——配置编辑器只读自动识别展示；手填则请求体带该 model）；",
     "# 超时(毫秒)留空 = 服务端默认 250ms。图形入口：任务栏右键 →「配置」→「逐键重排」页。"
 )
 
@@ -571,9 +575,11 @@ function Get-LlamaBaseUrl {
 
 function Get-LlamaStatus {
     # :8080 只读状态（lxconf.llama_status 同款：/health + /v1/models 取现役
-    # 模型名；PID=Get-Process llama-server。启停归页3 开关，此处不碰进程）
+    # 模型名；PID=Get-Process llama-server；listener=端口监听者进程名——
+    # 无本机 llama 进程而端口在听 = 隧道/远端形态，主人 12-24 令据此展示区分。
+    # 启停归页3 开关，此处不碰进程）
     $base = Get-LlamaBaseUrl
-    $res = @{ running = $false; model = ""; pid = ""; url = $base }
+    $res = @{ running = $false; model = ""; pid = ""; url = $base; listener = "" }
     try {
         $r = Invoke-WebRequest -Uri "$base/health" -UseBasicParsing -TimeoutSec 2
         $res.running = ($r.StatusCode -eq 200)
@@ -591,6 +597,20 @@ function Get-LlamaStatus {
     } catch { }
     $proc = Get-Process llama-server -ErrorAction SilentlyContinue
     if ($proc) { $res.pid = ($proc.Id -join "/") }
+    # 监听者兜底（pid 空但端口在听 → 报监听进程名=隧道/远端可辨）；端口取地址
+    # 显式端口，缺省 8080
+    if ($res.pid -eq "") {
+        $port = 8080
+        try { $u = [uri]$base; if ($u.Port -gt 0) { $port = $u.Port } } catch { }
+        try {
+            $conn = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction Stop |
+                    Select-Object -First 1
+            if ($conn) {
+                $lp = Get-Process -Id $conn.OwningProcess -ErrorAction SilentlyContinue
+                if ($lp) { $res.listener = "$($lp.ProcessName)（PID $($lp.Id)）" }
+            }
+        } catch { }
+    }
     return $res
 }
 
@@ -1258,7 +1278,7 @@ $xamlStr = @'
               <StackPanel>
                 <TextBlock Style="{StaticResource CardTitle}" Text="本地端点"/>
                 <TextBlock Style="{StaticResource SubText}"
-                           Text="模型留空 = 请求体不带 model（本地 llama-server 口径）；超时 0 = 留空（服务端默认 250ms）。"/>
+                           Text="模型/PID = 自动识别只读（PID 含监听者名，一眼分辨 SSH 隧道还是本地模型）；模型留空语义 = 请求体不带 model（本地 llama-server 口径，手填改 local-llm.conf）；超时 0 = 留空（服务端默认 250ms）。"/>
                 <Grid Margin="0,14,0,0">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="150"/>
@@ -1268,13 +1288,16 @@ $xamlStr = @'
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                   </Grid.RowDefinitions>
                   <TextBlock Grid.Row="0" Grid.Column="0" Text="地址（含端口）" VerticalAlignment="Center" Margin="0,0,12,10"/>
                   <TextBox x:Name="rerankUrl" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10"/>
-                  <TextBlock Grid.Row="1" Grid.Column="0" Text="模型" VerticalAlignment="Center" Margin="0,0,12,10"/>
-                  <TextBox x:Name="rerankModel" Grid.Row="1" Grid.Column="1" Margin="0,0,0,10"/>
-                  <TextBlock Grid.Row="2" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="模型（自动识别）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="rerankModel" Grid.Row="1" Grid.Column="1" Margin="0,0,0,10" IsReadOnly="True"/>
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="PID（自动识别）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="rerankPid" Grid.Row="2" Grid.Column="1" Margin="0,0,0,10" IsReadOnly="True"/>
+                  <TextBlock Grid.Row="3" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
                     <!-- Padding=0 覆盖隐式样式 14,6：32dp 小方按钮否则内容区只剩 2px，单字符被裁没 -->
                     <Button x:Name="rerankTimeoutDec" Content="−" Width="32" Padding="0" Margin="0,0,6,0"/>
                     <TextBox x:Name="rerankTimeout" Width="110" HorizontalContentAlignment="Center"/>
@@ -1521,6 +1544,7 @@ $grid = $win.FindName("grid")
 $Script:BrOk = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0x6c,0xcb,0x5f)
 $Script:BrErr = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0xff,0x8a,0x8a)
 $Script:BrSub = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0x9d,0x9d,0x9d)
+$Script:BrFg = [System.Windows.Media.SolidColorBrush][System.Windows.Media.Color]::FromRgb(0xf2,0xf2,0xf2)
 
 function Set-Status([string]$msg, [bool]$err) {
     $statusText = $win.FindName("statusText")
@@ -1706,9 +1730,9 @@ function Sync-WhisperCombos([switch]$NotRunningHint) {
 }
 
 function Update-LocalStatus {
-    # 两族本地进程状态（页1 状态行 + 页3 本地组共用同一判定）。页1 口径=Linux
-    # 逐键重排页（12-24 对齐）：只读探测（启停归页3 开关），基址=local-llm.conf
-    # 地址，模型名取 /v1/models 现役（同 llama_status）
+    # 两族本地进程状态（页1 状态行 + 页3 本地组共用同一判定；5s 定时+Loaded+
+    # 开关后跑）。页1 口径=Linux A31 + 主人 12-24 两令：状态行只报「端口是否
+    # 在运行」单行；模型/PID 自动识别进端点卡只读框（Set-RerankAutoRows）
     $rerankTitle = $win.FindName("rerankTitle")
     $rerankDetail = $win.FindName("rerankDetail")
     $localLlamaRow = $win.FindName("localLlamaRow")
@@ -1718,18 +1742,16 @@ function Update-LocalStatus {
     $t = if ($st.running) { $Script:BrOk } else { $Script:BrErr }
     $rerankTitle.Foreground = $t
     $localLlamaRow.Foreground = $t
-    $mname = "模型名未知"
-    if (("$($st.model)").Trim() -ne "") { $mname = [IO.Path]::GetFileName(("$($st.model)").Trim()) }
-    $pidTxt = if (($st.pid) -ne "") { " · PID $($st.pid)" } else { "" }
     if ($st.running) {
         $rerankTitle.Text = "本地模型 :8080 · 运行中"
-        $rerankDetail.Text = "$mname · $($st.url)$pidTxt"
-        $localLlamaRow.Text = "llama.cpp · $($st.url) · $mname（逐键级 AI 重排）· 运行中$pidTxt"
+        $rerankDetail.Text = ""
+        $localLlamaRow.Text = "llama.cpp · 运行中（逐键级 AI 重排）"
     } else {
         $rerankTitle.Text = "本地模型 :8080 · 未运行"
         $rerankDetail.Text = "逐键重排暂不可用（重排静默跳过），云端链不受影响"
-        $localLlamaRow.Text = "llama.cpp · $($st.url) · 未运行（逐键级 AI 重排；点右侧「开/关」拉起）"
+        $localLlamaRow.Text = "llama.cpp · 未运行（逐键级 AI 重排；点右侧「开/关」拉起）"
     }
+    Set-RerankAutoRows ([string](Read-LocalLlmConf).model) $st
 
     $wOk = $false
     try {
@@ -1853,19 +1875,48 @@ $Script:RerankTimer.Add_Tick({
 })
 
 function Sync-RerankEndpointUi {
-    # 磁盘 → 字段（初载；RerankSyncing 挡 TextChanged 回环）
+    # 磁盘 → 字段（初载；RerankSyncing 挡 TextChanged 回环）。模型/PID 两框=
+    # 只读展示位，由 Update-LocalStatus 定稿（conf 现值优先/自动识别），此处不碰
     $c = Read-LocalLlmConf
     $n = Normalize-RerankTimeout ([string]$c.timeout)
     if ($null -eq $n) { $n = @{ conf = ""; display = "0" } }
     $Script:RerankSyncing = $true
     try {
         $win.FindName("rerankUrl").Text = ([string]$c.url).Trim()
-        $win.FindName("rerankModel").Text = ([string]$c.model).Trim()
         $win.FindName("rerankTimeout").Text = $n.display
         $Script:RerankTimeoutLast = $n.display
     } finally {
         $Script:RerankSyncing = $false
     }
+}
+
+function Set-RerankAutoRows($confModel, $st) {
+    # 页1「模型」「PID」两框=只读自动识别展示（主人 12-24 两令：模型按端口自动
+    # 识别；PID 分辨 SSH 隧道/本地模型。不能手动修改）。模型 = conf 现值优先
+    # （手填仍生效=请求会带它，正常前景），留空则灰字展示 /v1/models 现役名
+    # （在线）或待识别（离线）。PID = 本机 llama-server PID；无本机进程而端口
+    # 在听 = 监听者名+疑似隧道；未运行 = 未运行。
+    $mBox = $win.FindName("rerankModel")
+    $pBox = $win.FindName("rerankPid")
+    $cm = ([string]$confModel).Trim()
+    $mTxt = "未运行 · 待自动识别"; $mFg = $Script:BrSub
+    if ($cm -ne "") { $mTxt = $cm; $mFg = $Script:BrFg }
+    elseif ($st.running) {
+        $pm = ([string]$st.model).Trim()
+        $mTxt = if ($pm -ne "") { $pm } else { "模型名未知" }
+    }
+    $pTxt = "未运行"; $pFg = $Script:BrSub
+    if ($st.running) {
+        $pp = ([string]$st.pid).Trim()
+        $ll = ([string]$st.listener).Trim()
+        if ($pp -ne "") { $pTxt = "$pp（本机 llama-server）" }
+        elseif ($ll -ne "") { $pTxt = "无本机进程 · $ll · 疑似隧道/远端" }
+        else { $pTxt = "监听进程未知" }
+    }
+    if ($mBox.Text -ne $mTxt) { $mBox.Text = $mTxt }
+    $mBox.Foreground = $mFg
+    if ($pBox.Text -ne $pTxt) { $pBox.Text = $pTxt }
+    $pBox.Foreground = $pFg
 }
 
 function Save-RerankEndpoint {
@@ -1885,7 +1936,8 @@ function Save-RerankEndpoint {
         $Script:RerankSyncing = $false
     }
     try {
-        Write-LocalLlmConf $win.FindName("rerankUrl").Text $win.FindName("rerankModel").Text $n.conf
+        # model 不取框（只读展示位）：传 conf 现值 = 编辑器永不覆盖该字段（手填文件仍生效）
+        Write-LocalLlmConf $win.FindName("rerankUrl").Text ([string](Read-LocalLlmConf).model) $n.conf
         Set-Status "本地重排端点已保存（server 现读，保存即生效）" $false
     } catch {
         Set-Status "local-llm.conf 写入失败: $($_.Exception.Message)" $true
@@ -1898,8 +1950,13 @@ function Kick-RerankTimer {
     $Script:RerankTimer.Start()
 }
 $win.FindName("rerankUrl").Add_TextChanged({ Kick-RerankTimer })
-$win.FindName("rerankModel").Add_TextChanged({ Kick-RerankTimer })
 $win.FindName("rerankTimeout").Add_TextChanged({ Kick-RerankTimer })
+
+# 状态/自动识别 5s 定时探测（Linux 同款节奏；127.0.0.1 形态 connection-refused
+# 即时返回不卡 UI，远端地址才可能短暂等待）
+$Script:LocalStatusTimer = New-Object System.Windows.Threading.DispatcherTimer
+$Script:LocalStatusTimer.Interval = [TimeSpan]::FromSeconds(5)
+$Script:LocalStatusTimer.Add_Tick({ Update-LocalStatus })
 $win.FindName("rerankTimeoutDec").Add_Click({
     $n = Normalize-RerankTimeout $win.FindName("rerankTimeout").Text
     $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
@@ -2287,6 +2344,7 @@ if (-not $AutoSaveTest) {
     Sync-WhisperCombos
     Sync-VoiceEditorUi
     Sync-RerankEndpointUi
+    $Script:LocalStatusTimer.Start()
     # 测试钩子：LINGXI_CONFIG_TAB=1 逐键重排 / 2 语音 / 3 模型配置 直开对应
     # 页（截图目检用，无副作用）
     $tabNo = 0
@@ -2401,15 +2459,20 @@ if ($ProbeDlg) {
         $d.FindName("tpl").SelectedIndex = 3   # 空白平台
         $okD = $okD -and (-not $d.FindName("swLlm").IsEnabled) -and (-not $d.FindName("swAsr").IsEnabled) -and
                ($d.FindName("tplHint").Text -like "*空白平台*")
-        # 页1 逐键重排（12-24 对齐轮）：端点字段已填 + 探测状态行出结果 + 旧开关按钮确已撤
+        # 页1 逐键重排（12-24 对齐+自动识别轮）：端点字段已填 + 状态行出结果 +
+        # 模型/PID 只读自动识别框有值 + 旧开关按钮确已撤
         $okD = $okD -and ($null -ne $win.FindName("rerankUrl")) -and
                ($null -ne $win.FindName("rerankTimeoutDec")) -and
                ($null -eq $win.FindName("rerankToggle")) -and
                ((([string]$win.FindName("rerankUrl").Text)).Trim() -ne "") -and
                ($win.FindName("rerankTimeout").Text -match '^\d+$')
+        $okD = $okD -and ($win.FindName("rerankModel").IsReadOnly) -and
+               ($win.FindName("rerankPid").IsReadOnly)
         Update-LocalStatus
         $okD = $okD -and ((($win.FindName("rerankTitle").Text) -like "*运行中") -or
-                          (($win.FindName("rerankTitle").Text) -like "*未运行"))
+                          (($win.FindName("rerankTitle").Text) -like "*未运行")) -and
+               ((([string]$win.FindName("rerankModel").Text)).Trim() -ne "") -and
+               ((([string]$win.FindName("rerankPid").Text)).Trim() -ne "")
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }

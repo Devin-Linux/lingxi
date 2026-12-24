@@ -174,13 +174,15 @@
   识别中居中四轮收敛同日落定：实机 allocation 日志定位双 padding 挂两层
   真凶，修复确认后诊断代码摘除）；文档六处桌面快捷方式旧口径同步
   （含 whisper/llama 启停「桌面快捷方式」旧提法改机外模型控制台）。同日追加
-  **win 逐键重排页对齐轮**（主人令「参考 Linux 端的界面设置」）：编辑器页1 改
-  Linux 同款两卡——「状态」只读行（:8080 /health+/v1/models 现役模型名·地址·
-  PID；启停归页3 开关=A31 同哲学）+「本地端点」地址/模型/超时（local-llm.conf
-  首节〔LINGXI_LOCAL_LLM_CHAIN 覆盖同 server〕、600ms 去抖、模型留空=请求体
-  不带 model、超时 0=留空=服务端默认 250ms）；页1「开/关 本地进程」撤，页3
-  「开/关」接回（实勘 WPF 重写以来两 llama 开关按钮均未挂接=Toggle-Llama 零
-  调用点，一并修复）；SelfTest/ProbeDlg 同步扩。
+  **win 逐键重排页对齐轮**（主人令「参考 Linux 端的界面设置」+同日追加「模型
+  按端口自动识别」「PID 段分辨 SSH/本地」）：编辑器页1 改 Linux 同款两卡——
+  「状态」单行（:8080 运行态，5s 定时探测；启停归页3 开关=A31 同哲学）+
+  「本地端点」地址/超时可编辑、模型/PID=只读自动识别（local-llm.conf 首节
+  〔LINGXI_LOCAL_LLM_CHAIN 覆盖同 server〕；模型 conf 现值优先=手填仍生效、
+  留空=请求体不带 model +灰字展示 /v1/models 现役名；PID=本机进程或端口
+  监听者名〔如 ssh=隧道〕；600ms 去抖、超时 0=留空=服务端默认 250ms）；页1
+  「开/关 本地进程」撤，页3「开/关」接回（实勘 WPF 重写以来两 llama 开关
+  按钮均未挂接=Toggle-Llama 零调用点，一并修复）；SelfTest/ProbeDlg 同步扩。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
   input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮
