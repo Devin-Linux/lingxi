@@ -568,6 +568,62 @@ class TestLocalLlm(unittest.TestCase):
         self.assertEqual(read_local_llm(self.p)["model"], "", "模型可清空=不带 model 字段")
         self.assertEqual(lxconf.llama_base_url(self.p), "http://127.0.0.1:8080")
 
+    def test_write_default_header_when_missing(self):
+        # 缺文件/无头注释 → 保存落缺省头（含「模型留空 = 请求体不带 model」语义
+        # 行——该语义由 conf 头注释交代，设置页组顶说明已撤，win Get-LocalLlmHeader 同款）
+        write_local_llm(self.p, "http://127.0.0.1:8080", "", "1000")
+        text = self.p.local_llm.read_text(encoding="utf-8")
+        self.assertIn("模型留空 = 请求体不带 model", text, "缺省头交代模型留空语义")
+        self.assertEqual(read_local_llm(self.p)["model"], "")
+        # 无头注释的现存文件 → 下次保存补缺省头；模型字段语义不破（留空仍不带 model 行）
+        self.p.local_llm.write_text(
+            "[本地重排]\n名称 = 本地重排\n地址 = http://127.0.0.1:8080\n超时 = 1000\n",
+            encoding="utf-8")
+        write_local_llm(self.p, "http://127.0.0.1:8080", "", "")
+        text = self.p.local_llm.read_text(encoding="utf-8")
+        self.assertIn("模型留空 = 请求体不带 model", text, "无头现存文件补缺省头")
+        self.assertEqual(read_local_llm(self.p)["model"], "", "模型留空=不带 model 行")
+        self.assertNotIn("模型 =", text.replace("模型留空 =", ""), "节内不得冒出模型行")
+
+    def test_ss_listen_name_parse(self):
+        # ss -tlnp 解析：端口整段匹配（:80800 ≠ :8080）+ users 字段取进程名/PID
+        out = ('State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\n'
+               'LISTEN 0      512        127.0.0.1:8080       0.0.0.0:*    '
+               'users:(("llama-server",pid=45260,fd=17))\n'
+               'LISTEN 0      512        127.0.0.1:8081       0.0.0.0:*    '
+               'users:(("llama-server",pid=40062,fd=17))\n'
+               'LISTEN 0      4096       127.0.0.1:631        0.0.0.0:*\n')
+        self.assertEqual(lxconf._ss_listen_name(out, 8080), "llama-server（PID 45260）")
+        self.assertEqual(lxconf._ss_listen_name(out, 8081), "llama-server（PID 40062）")
+        self.assertEqual(lxconf._ss_listen_name(out, 631), "", "监听行无 users 字段=进程名未知")
+        self.assertEqual(lxconf._ss_listen_name(out, 9099), "", "无监听行=空")
+        out6 = 'LISTEN 0 128 [::]:80800 0.0.0.0:* users:(("ssh",pid=9,fd=6))\n'
+        self.assertEqual(lxconf._ss_listen_name(out6, 8080), "", "端口前缀不得误配")
+        out6b = 'LISTEN 0 128 [::]:8080 0.0.0.0:* users:(("sshd",pid=9,fd=6))\n'
+        self.assertEqual(lxconf._ss_listen_name(out6b, 8080), "sshd（PID 9）", "IPv6 形态命中")
+
+    def test_llama_status_listener_wiring(self):
+        # PID 命中本机 llama-server → 不查监听者；无本机进程 → ss 监听者进 dict
+        # （=「无本机进程 · 监听者 · 疑似隧道/远端」展示的数据源）
+        orig = (lxconf.health_ok, lxconf.http_request, lxconf._pgrep_all,
+                lxconf._listen_proc)
+        try:
+            lxconf.health_ok = lambda *a, **k: True
+            lxconf.http_request = lambda *a, **k: (200, '{"models":[{"name":"qwen3"}]}')
+            lxconf._pgrep_all = lambda *a, **k: ""
+            lxconf._listen_proc = lambda *a, **k: "sshd（PID 9）"
+            st = lxconf.llama_status(self.p)
+            self.assertEqual(st["model"], "qwen3")
+            self.assertIsNone(st["pid"])
+            self.assertEqual(st["listener"], "sshd（PID 9）")
+            lxconf._pgrep_all = lambda *a, **k: "40062/45260"
+            st = lxconf.llama_status(self.p)
+            self.assertEqual(st["pid"], "40062/45260", "多实例 a/b 连写")
+            self.assertEqual(st["listener"], "", "本机进程命中时不查监听者")
+        finally:
+            (lxconf.health_ok, lxconf.http_request, lxconf._pgrep_all,
+             lxconf._listen_proc) = orig
+
 
 class TestFuzzy(unittest.TestCase):
     def test_roundtrip(self):

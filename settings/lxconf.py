@@ -37,12 +37,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 # ---------- 路径 ----------
 
@@ -868,11 +870,23 @@ def _leading_header(path: Path) -> list[str]:
     return out
 
 
+LOCAL_LLM_HEADER = [
+    "# 灵犀逐键重排本地端点（server 每次调用现读首节，保存即生效）。",
+    "# 地址 = 基址（含端口；server 缺省拼 /v1/chat/completions，显式路径按完整",
+    "#   请求路径用）；模型留空 = 请求体不带 model（本地 llama-server 口径，",
+    "#   缺省推荐——设置界面只读自动识别展示；手填模型直接改本文件〔设置界面",
+    "#   不提供入口〕，请求体即带该 model）；",
+    "# 超时(毫秒)留空 = 服务端默认 250ms。图形入口：「灵犀输入法设置」→「逐键重排」页。",
+]
+
+
 def write_local_llm(paths: Paths, url: str, model: str, timeout: str) -> None:
     """改首节（地址/模型/超时）；保留原文件头注释与其余节；模型留空=请求体不带
-    model（本地 llama-server 口径）。"""
+    model（本地 llama-server 口径——该语义由本头注释交代，win Get-LocalLlmHeader
+    同款）。界面保存路径不得改写模型字段：调用方把 conf 现值原样传回（win
+    Save-RerankEndpoint 同款）。"""
     rows = read_conf_file(paths.local_llm)
-    header = _leading_header(paths.local_llm)
+    header = _leading_header(paths.local_llm) or LOCAL_LLM_HEADER
     if not rows:
         rows = [conf_row(sec="本地重排", name="本地重排")]
     rows[0]["url"] = url.strip()
@@ -930,8 +944,56 @@ def _pgrep_first(name: str) -> Optional[int]:
     return None
 
 
+def _pgrep_all(name: str) -> str:
+    """全部命中 PID（"a/b" 连写，win `Get-Process llama-server | Id -join "/"`
+    同款）；无命中 → ""。llama-server 本机可能多实例（多端口并存），只报第一个
+    会张冠李戴——展示层要全部。"""
+    try:
+        r = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True, timeout=5)
+        return "/".join(r.stdout.split())
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return ""
+
+
+def _ss_listen_name(out: str, port: int) -> str:
+    """ss -tlnp 输出 → 指定端口监听行「进程名（PID n）」；端口无监听行或监听行
+    无进程名（他人进程无权限读）→ 空串（=「监听进程未知」）。"""
+    for line in out.splitlines():
+        cols = line.split()
+        if len(cols) < 5 or cols[0] != "LISTEN":
+            continue
+        if cols[3].rsplit(":", 1)[-1] != str(port):
+            continue  # 本地地址列端口须整段相等（:80800 ≠ :8080）
+        m = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
+        if m:
+            return f"{m.group(1)}（PID {m.group(2)}）"
+        return ""
+    return ""
+
+
+def _listen_proc(base: str) -> str:
+    """端点端口监听者「进程名（PID n）」（ss -tlnp，win Get-NetTCPConnection 同
+    职责）；端口取地址显式端口、缺省 8080。无本机 llama-server 进程而端口在听
+    = 隧道/远端形态（主人 12-24 令据此展示区分）。"""
+    try:
+        port = urlparse(base).port
+    except ValueError:
+        port = None
+    if not port:
+        port = 8080
+    try:
+        r = subprocess.run(["ss", "-tlnp"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return _ss_listen_name(r.stdout, port)
+
+
 def llama_status(paths: Paths, env: Optional[dict[str, str]] = None) -> dict:
-    """:8080 现役模型只读状态（启停归模型控制台，设置界面不碰）。"""
+    """:8080 现役模型只读状态（启停归模型控制台，设置界面不碰）。pid=本机全部
+    llama-server（"a/b" 连写，多实例不张冠李戴）；listener=端口监听者（仅 pid
+    未命中时才查，win Get-LlamaStatus 同款）——无本机进程而端口有监听者 →
+    隧道/远端形态可辨。"""
     base = llama_base_url(paths, env)
     running = health_ok(base)
     model = ""
@@ -945,8 +1007,10 @@ def llama_status(paths: Paths, env: Optional[dict[str, str]] = None) -> dict:
                     model = str(arr[0].get("name") or arr[0].get("id") or "")
             except json.JSONDecodeError:
                 pass
-    return {"running": running, "model": model, "pid": _pgrep_first("llama-server"),
-            "url": base}
+    pid = _pgrep_all("llama-server") or None
+    listener = _listen_proc(base) if (running and not pid) else ""
+    return {"running": running, "model": model, "pid": pid, "url": base,
+            "listener": listener}
 
 
 def whisper_port(env: Optional[dict[str, str]] = None) -> int:

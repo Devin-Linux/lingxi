@@ -8,7 +8,11 @@
 - 改动即存、保存即生效：input.conf 键全部经 server 300ms 热重载；addon 热键写
   conf 后 D-Bus ReloadAddonConfig 即时；两条云端链 server 每次调用现读；
   **不挂「退出时保存」钩子**（win AutoSaveTest 关窗钩子污染事故的教训在案）；
-- 逐键重排页：:8080 只读状态行（启停归「模型控制台」，灵犀设置不夺权不跳转）；
+- 逐键重排页：:8080 只读状态行 + 「模型/PID（自动识别）」两只读行（win-main
+  551df50 对齐，2026-12-24 主人两令：模型=conf 手填值优先、留空在线时探测
+  /v1/models，手填改 local-llm.conf 文件界面无入口、保存路径把 conf 现值原样
+  传回不改写该字段；PID=pgrep 本机进程 / ss 端口监听者分辨隧道远端）；启停归
+  「模型控制台」，灵犀设置不夺权不跳转；
   本地 whisper 管理退出设置——「语音」页仅留「启用本地识别」开关（input.conf
   「语音本地识别」）+「本地识别端点」字段（input.conf「语音本地端点」，缺省
   http://127.0.0.1:9081，conf 优先于 env；模型选择/自启归 start-whisper-server.sh
@@ -28,7 +32,6 @@ import os
 import sys
 import threading
 import time
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,7 +39,7 @@ import gi  # noqa: E402  —— 模块级导入（无需显示；只有 run()/pr
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gdk, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gdk, Gtk, Pango  # noqa: E402
 
 import lxconf  # noqa: E402
 
@@ -471,19 +474,33 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.rerank_row = Adw.ActionRow(title="本地模型 :8080", subtitle="探测中…")
         g1.add(self.rerank_row)
 
-        g2 = Adw.PreferencesGroup(
-            title="本地端点",
-            description="模型留空 = 请求体不带 model（本地 llama-server 口径）；超时 0 = 留空（服务端默认 250ms）。")
+        # 本地端点（win-main 69265f3 对齐）：地址/超时可编辑；模型/PID=只读自动
+        # 识别展示（随 5s 探测刷新，不能手动改）；组顶说明撤除——模型留空语义由
+        # local-llm.conf 头注释交代（lxconf.LOCAL_LLM_HEADER），组底只留超时一句。
+        g2 = Adw.PreferencesGroup(title="本地端点")
         self.local_url = Adw.EntryRow(title="地址（含端口）")
         self.local_url.connect("changed", self._on_local_llm)
         g2.add(self.local_url)
-        self.local_model = Adw.EntryRow(title="模型")
-        self.local_model.connect("changed", self._on_local_llm)
+        self.local_model = Adw.ActionRow(title="模型（自动识别）")
+        self.local_model_val = Gtk.Label(label="探测中…", xalign=0,
+                                         ellipsize=Pango.EllipsizeMode.END)
+        self.local_model_val.add_css_class("dim-label")
+        self.local_model.add_suffix(self.local_model_val)
         g2.add(self.local_model)
+        self.local_pid = Adw.ActionRow(title="PID（自动识别）")
+        self.local_pid_val = Gtk.Label(label="探测中…", xalign=0,
+                                       ellipsize=Pango.EllipsizeMode.END)
+        self.local_pid_val.add_css_class("dim-label")
+        self.local_pid.add_suffix(self.local_pid_val)
+        g2.add(self.local_pid)
         self.local_timeout = Adw.SpinRow.new_with_range(0, 60000, 100)
         self.local_timeout.set_title("超时（毫秒）")
         self.local_timeout.connect("changed", self._on_local_llm)
         g2.add(self.local_timeout)
+        note = Gtk.Label(xalign=0, wrap=True)
+        note.add_css_class("dim-label")
+        note.set_text("超时 0 = 留空（服务端默认 250ms）。")
+        g2.add(note)  # 非行部件落组底（Adw 组的行箱之下，ChainList 同款用法）
 
         return self._page(g1, g2)
 
@@ -586,7 +603,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._update_hotkey_row(ac["VoiceHotkey"])
         llm = lxconf.read_local_llm(self.paths)
         self.local_url.set_text(llm["url"])
-        self.local_model.set_text(llm["model"])
+        # 模型/PID 两行=只读自动识别展示位，由 _status_apply（5s 探测）定稿，
+        # 此处不碰（win Sync-RerankEndpointUi 同款）
         try:
             t = int(llm["timeout"])
         except ValueError:
@@ -746,9 +764,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         if self._sync:
             return False
         t = self.local_timeout.get_value()
+        # 模型字段只读（自动识别展示位）：保存路径把 conf 现值原样传回 = 任何
+        # 界面保存都不改写 conf 模型字段；手填模型直接改 local-llm.conf 文件
+        # （红线，win Save-RerankEndpoint 同款）。
+        conf_model = lxconf.read_local_llm(self.paths)["model"]
         lxconf.write_local_llm(self.paths,
                                self.local_url.get_text(),
-                               self.local_model.get_text(),
+                               conf_model,
                                str(int(t)) if t > 0 else "")
         self.toast("本地重排端点已保存（server 现读，保存即生效）")
         return False
@@ -847,18 +869,57 @@ class SettingsWindow(Adw.ApplicationWindow):
         try:
             llama = lxconf.llama_status(self.paths)
         except Exception:
-            llama = {"running": False, "model": "", "pid": None, "url": ""}
+            llama = {"running": False, "model": "", "pid": None, "url": "",
+                     "listener": ""}
+        try:  # 模型行展示优先级要 conf 手填现值（win Update-LocalStatus 同款现读）
+            llama["conf_model"] = lxconf.read_local_llm(self.paths)["model"]
+        except Exception:
+            llama["conf_model"] = ""
         GLib.idle_add(self._status_apply, llama)
 
+    @staticmethod
+    def _set_auto_val(lbl: Gtk.Label, txt: str, dim: bool):
+        """只读自动识别值定稿（win Set-RerankAutoRows 同款：值不变不重写、灰字
+        用 dim-label——conf 手填模型=正常前景，其余灰）。"""
+        if lbl.get_text() != txt:
+            lbl.set_text(txt)
+        if dim:
+            lbl.add_css_class("dim-label")
+        else:
+            lbl.remove_css_class("dim-label")
+
     def _status_apply(self, llama):
+        # 「状态」组单行（模型/PID 已有自己的行，不再重复）
         if llama["running"]:
-            name = Path(llama["model"]).name if llama["model"] else "模型名未知"
-            pid = f" · PID {llama['pid']}" if llama["pid"] else ""
             self.rerank_row.set_title("本地模型 :8080 · 运行中")
-            self.rerank_row.set_subtitle(f"{name} · {llama['url']}{pid}")
+            self.rerank_row.set_subtitle("")
         else:
             self.rerank_row.set_title("本地模型 :8080 · 未运行")
             self.rerank_row.set_subtitle("逐键重排暂不可用（重排静默跳过），云端链不受影响")
+        # 模型（自动识别）：conf 手填值优先（正常显示，不被探测覆盖）→ conf 留空
+        # 且在线时显示探测 /v1/models 现役名（灰字，探测失败=「模型未知」）→ 离线待识别
+        cm = (llama.get("conf_model") or "").strip()
+        if cm:
+            self._set_auto_val(self.local_model_val, cm, dim=False)
+        elif llama["running"]:
+            pm = (llama.get("model") or "").strip()
+            self._set_auto_val(self.local_model_val, pm or "模型未知", dim=True)
+        else:
+            self._set_auto_val(self.local_model_val, "未运行 · 待自动识别", dim=True)
+        # PID（自动识别）：本机 pgrep 到 llama-server → PID n；无本机进程但端口
+        # 有监听者 → 隧道/远端形态；查不到监听进程名 → 未知；离线 → 未运行
+        if llama["running"]:
+            pid = llama.get("pid")
+            ll = (llama.get("listener") or "").strip()
+            if pid:
+                txt = f"PID {pid}（本机 llama-server）"
+            elif ll:
+                txt = f"无本机进程 · {ll} · 疑似隧道/远端"
+            else:
+                txt = "监听进程未知"
+        else:
+            txt = "未运行"
+        self._set_auto_val(self.local_pid_val, txt, dim=True)
         return False
 
 
