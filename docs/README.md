@@ -238,10 +238,12 @@
   核数相符；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
-  win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-24
-  直投缺省轮实跑全绿；server lib 口径 12-22 吸收轮 +3=A28/A29 win 可见新增
-  〔Confirming/voice_confirm/静音停 conf 档位/poll panel 标志〕，lxjson 旧版移植按
-  「未知键跳过」兼容；A32 同族撤除后 win 实数待下轮 win 侧核对）；
+  win-gnu 200（core 77 + M1 1 + server lib 117 + bin 4 + ipc 1，2026-12-24
+  合并本地端点对齐轮 win 侧实跑全绿；208=直投缺省轮旧数，其中 A32 同族撤除
+  -11〔邻接对族〕+ master 7db8170 新增 +3=「语音本地超时毫秒」键解析/端点
+  取值 conf>快照/本地超时掐慢 ASR，与 Linux 225→217 的 -8+3 分布同构，
+  **「待 win 侧核对」注记就此校准**；lxjson 旧版移植按
+  「未知键跳过」兼容）；
   `ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
   E2E 133 项（Linux 侧，2026-12-24 本地端点对齐轮实跑全绿；本轮 +4=「语音本地
   端点」三级现读 +「语音本地超时毫秒」压档兜底；**171/169 为旧速查未复测数
