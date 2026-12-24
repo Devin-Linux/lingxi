@@ -173,7 +173,14 @@
   lingxi-cloud-llm.desktop{,.bak} 删除、**从无新建逻辑，新机部署不会新建**；
   识别中居中四轮收敛同日落定：实机 allocation 日志定位双 padding 挂两层
   真凶，修复确认后诊断代码摘除）；文档六处桌面快捷方式旧口径同步
-  （含 whisper/llama 启停「桌面快捷方式」旧提法改机外模型控制台）。
+  （含 whisper/llama 启停「桌面快捷方式」旧提法改机外模型控制台）。同日追加
+  **win 逐键重排页对齐轮**（主人令「参考 Linux 端的界面设置」）：编辑器页1 改
+  Linux 同款两卡——「状态」只读行（:8080 /health+/v1/models 现役模型名·地址·
+  PID；启停归页3 开关=A31 同哲学）+「本地端点」地址/模型/超时（local-llm.conf
+  首节〔LINGXI_LOCAL_LLM_CHAIN 覆盖同 server〕、600ms 去抖、模型留空=请求体
+  不带 model、超时 0=留空=服务端默认 250ms）；页1「开/关 本地进程」撤，页3
+  「开/关」接回（实勘 WPF 重写以来两 llama 开关按钮均未挂接=Toggle-Llama 零
+  调用点，一并修复）；SelfTest/ProbeDlg 同步扩。
 - 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
   ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
   input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮
@@ -186,7 +193,8 @@
   E2E 171 项（Linux 侧；基线段显式「语音编辑窗 = 0」断言零扰动）；
   win test_logic **334**（314 + 12-24 直投缺省轮 +20=直投全链路/失败兜底/
   互斥解耦/loader 合同；undo 系 4 例既有失败 stash 对照在案）；编辑器
-  SelfTest/AutoSaveTest PASS（+input.conf 上屏开关读写回路）。状态文件全程
+  SelfTest/AutoSaveTest/ProbeDlg PASS（+input.conf 上屏开关读写回路
+  +local-llm.conf 本地端点读写回路）。状态文件全程
   /tmp 隔离，**跑前无需备份**；E2E 收尾按 environment.d 恢复生产环境。
 - 扩展/会话环境改动受 GNOME 登录期缓存限制：装完/改完需**注销重登**一次
   （不是重启 fcitx5），详见 [INSTALL.md](INSTALL.md)。

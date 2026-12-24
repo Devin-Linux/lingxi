@@ -3,7 +3,9 @@
 #   布局单位=设备无关像素，DPI/缩放由系统处理（彻底终结 WinForms 三轮裁切史）；
 #   深色主题（主人 UI 配色拍板黑色系）+ 圆角/深色标题栏走系统；窗口可拉伸。
 #   三页版（2026-12-24 主人令：原「大模型」页按功能拆分——语音是一个整体功能）：
-#   页1「逐键重排」= 打字时候选排序（本地 Qwen3-1.7B，固定不设模型选择）；
+#   页1「逐键重排」= 状态行（:8080 只读探测——启停归页3 开关，Linux A31「不夺权」
+#     同哲学）+ 本地端点（local-llm.conf 首节 地址/模型/超时，server 每次调用
+#     现读=保存即生效；2026-12-24 主人令「参考 Linux 端的界面设置」对齐）；
 #   页2「语音」= ① 语音识别 / ② 语音输入整理 / ③ 上屏方式（直接上屏=缺省，
 #     弹编辑窗确认制=可选，写 input.conf「语音编辑窗」——win 前端每会话现读、
 #     server 热重载，保存即生效）；
@@ -22,15 +24,17 @@
 #     （不拉起，页3 开关管启停）；语音页 服务未运行时框内显示「当前本地模型未
 #     运行」提示（2026-12-22 主人令）；「浏览…」在页3（任意 ggml），语音页① 只
 #     做选择（2026-12-23 主人令）。
-#   页1 逐键级重排 = 本地 Qwen3-1.7B 固定（2026-11-22 实测定案：逐键级仅本地
-#     可行），不做模型选择；语音整理已纯云端化（本地退路撤除）。
+#   逐键级仅本地可行（2026-11-22 实测定案）不变；端点/模型现可配（Linux 同款
+#     local-llm.conf：模型留空=请求体不带 model〔本地 llama-server 口径〕、超时
+#     0=留空=服务端默认 250ms）；win 1.7B 仍常驻 :8080 = A9 唯一消费方。语音
+#     整理已纯云端化（本地退路撤除）。
 # 保存语义：**改动即存**；清单写前 .bak + 外部修改守卫；两条链=生成物，外部
 #   改过则跳过重生成并提示，重开编辑器收编。
 # 用法：edit-llm-config.ps1              打开图形界面
 #       edit-llm-config.ps1 -SelfTest    无 UI 自检（迁移合并+生成+voice.json）
 #       edit-llm-config.ps1 -TestLocal   无 UI 测本地大模型连通性（-TestUrl 可指定端点）
 #       edit-llm-config.ps1 -AutoSaveTest 无 UI 验证自动保存真路径（探针文件断言）
-#       edit-llm-config.ps1 -ProbeDlg    无 UI 构建平台模板对话框核联动（不显示）
+#       edit-llm-config.ps1 -ProbeDlg    无 UI 构建模板对话框+页1 核联动（不显示）
 param([switch]$SelfTest, [switch]$TestLocal, [string]$TestUrl, [switch]$AutoSaveTest, [switch]$ProbeDlg)
 
 $ErrorActionPreference = "Stop"
@@ -39,6 +43,10 @@ $Script:AsrChainPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-asr.conf"
 $Script:RegistryPath = Join-Path $env:LOCALAPPDATA "lingxi\cloud-models.conf"
 $Script:VoiceJsonPath = Join-Path $env:LOCALAPPDATA "lingxi\voice\voice.json"
 $Script:InputConfPath = Join-Path $env:LOCALAPPDATA "lingxi\input.conf"
+# 页1 本地端点（server local_llm.rs 同款：LINGXI_LOCAL_LLM_CHAIN 覆盖，缺省与
+# cloud-llm.conf 同目录族）
+$Script:LocalLlmPath = if ($env:LINGXI_LOCAL_LLM_CHAIN) { $env:LINGXI_LOCAL_LLM_CHAIN }
+                       else { Join-Path $env:LOCALAPPDATA "lingxi\local-llm.conf" }
 $Script:WhisperDir = Join-Path $env:LOCALAPPDATA "lingxi\voice\whisper"
 $Script:LlamaDir = Join-Path $env:USERPROFILE "models\llama-cpp"
 $Script:WhisperExe = Join-Path $Script:WhisperDir "bin\whisper-server.exe"
@@ -490,6 +498,102 @@ function Write-VoiceEditorConf([bool]$on) {
         (($out -join $nl) + $nl), $enc)
 }
 
+# ---- local-llm.conf（页1「本地端点」；server local_llm.rs 每次调用现读首节，
+#      改完保存即生效——与 Linux lxconf.read/write_local_llm 同语义）----
+$LocalLlmHeaderLines = @(
+    "# 灵犀逐键重排本地端点（server 每次调用现读首节，保存即生效）。",
+    "# 地址 = 基址（含端口；server 缺省拼 /v1/chat/completions，显式路径按完整",
+    "#   请求路径用）；模型留空 = 请求体不带 model（本地 llama-server 口径）；",
+    "# 超时(毫秒)留空 = 服务端默认 250ms。图形入口：任务栏右键 →「配置」→「逐键重排」页。"
+)
+
+function Read-LocalLlmConf {
+    # 首节三字段；文件缺失/无节 → 缺省端点（lxconf.read_local_llm 同款）
+    $rows = Read-ConfFile $Script:LocalLlmPath
+    if ($rows.Count -gt 0) { return $rows[0] }
+    return @{ name = "本地重排"; type = ""; url = "http://127.0.0.1:8080"; model = ""
+              key = ""; timeout = ""; extra = ""
+              llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = "" }
+}
+
+function Get-LocalLlmHeader {
+    # 原文件头注释保留（lxconf._leading_header 同款：首节行前全保留、去尾空行；
+    # 无文件/无头 → 缺省头）
+    if (-not (Test-Path $Script:LocalLlmPath)) { return ,$LocalLlmHeaderLines }
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($raw in [System.IO.File]::ReadAllLines($Script:LocalLlmPath)) {
+        if ($raw.TrimStart().StartsWith("[")) { break }
+        [void]$out.Add($raw)
+    }
+    while ($out.Count -gt 0 -and ($out[$out.Count - 1]).Trim() -eq "") { $out.RemoveAt($out.Count - 1) }
+    if ($out.Count -eq 0) { return ,$LocalLlmHeaderLines }
+    return ,$out.ToArray()
+}
+
+function Write-LocalLlmConf([string]$url, [string]$model, [string]$timeout) {
+    # 改首节 地址/模型/超时，头注释与其余节保留（lxconf.write_local_llm 同款）；
+    # 生成口径=Save-ConfFile 现有（名称/地址恒写、模型/超时非空才写=Linux 同款；
+    # timeout 传 "" 即留空）
+    $rows = Read-ConfFile $Script:LocalLlmPath
+    if ($rows.Count -eq 0) {
+        $rows = @(@{ name = "本地重排"; type = ""; url = ""; model = ""; key = ""; timeout = ""
+                     extra = ""; llm_model = ""; llm_timeout = ""; asr_model = ""; asr_timeout = "" })
+    }
+    $rows[0].url = ([string]$url).Trim()
+    $rows[0].model = ([string]$model).Trim()
+    $rows[0].timeout = ([string]$timeout).Trim()
+    Save-ConfFile $Script:LocalLlmPath $rows (Get-LocalLlmHeader)
+}
+
+function Normalize-RerankTimeout([string]$text) {
+    # 页1 超时输入 → @{ conf; display }（Linux SpinRow 0..60000 口径：非负整数
+    # 才有效、0=留空〔conf 传 ""，服务端默认 250ms〕、超界 clamp；无效输入
+    # $null =回弹上一有效值不写盘）
+    $t = ([string]$text).Trim()
+    if ($t -notmatch '^\d+$') { return $null }
+    $v = 0L
+    if (-not [long]::TryParse($t, [ref]$v)) { return $null }
+    if ($v -gt 60000) { $v = 60000 }
+    if ($v -gt 0) { return @{ conf = "$v"; display = "$v" } }
+    return @{ conf = ""; display = "0" }
+}
+
+function Get-LlamaBaseUrl {
+    # local-llm.conf 首个非空地址（去尾 /），缺省 env → http://127.0.0.1:8080
+    #（lxconf.llama_base_url 同款）
+    foreach ($r in (Read-ConfFile $Script:LocalLlmPath)) {
+        $u = ([string]$r.url).Trim()
+        if ($u -ne "") { return $u.TrimEnd("/") }
+    }
+    if ($env:LINGXI_LOCAL_LLM_URL) { return ("$($env:LINGXI_LOCAL_LLM_URL)").TrimEnd("/") }
+    return "http://127.0.0.1:8080"
+}
+
+function Get-LlamaStatus {
+    # :8080 只读状态（lxconf.llama_status 同款：/health + /v1/models 取现役
+    # 模型名；PID=Get-Process llama-server。启停归页3 开关，此处不碰进程）
+    $base = Get-LlamaBaseUrl
+    $res = @{ running = $false; model = ""; pid = ""; url = $base }
+    try {
+        $r = Invoke-WebRequest -Uri "$base/health" -UseBasicParsing -TimeoutSec 2
+        $res.running = ($r.StatusCode -eq 200)
+    } catch { return $res }
+    try {
+        $r2 = Invoke-WebRequest -Uri "$base/v1/models" -UseBasicParsing -TimeoutSec 3
+        $j = ConvertFrom-Json $r2.Content
+        $arr = $j.models
+        if (-not $arr) { $arr = $j.data }
+        if ($arr -and @($arr).Count -gt 0) {
+            $m = @($arr)[0]
+            $res.model = [string]$m.name
+            if (("$($res.model)").Trim() -eq "") { $res.model = [string]$m.id }
+        }
+    } catch { }
+    $proc = Get-Process llama-server -ErrorAction SilentlyContinue
+    if ($proc) { $res.pid = ($proc.Id -join "/") }
+    return $res
+}
+
 function Resolve-WhisperModel {
     # 当前生效模型路径：voice.json > 默认 large-v3-turbo（env LINGXI_VOICE_ASR_MODEL
     # 属高级用法，编辑器不覆盖它——设了 env 时 voice.json 不生效，状态栏会提示）
@@ -559,7 +663,6 @@ function Test-Endpoint([hashtable]$p) {
 }
 
 # ---- 本地进程探活/拉起（两族：llama.cpp :8080 / whisper :9081）----
-$LocalProbeUrl = "http://127.0.0.1:8080/v1/chat/completions"
 
 function Get-LlamaRunning { return [bool](Get-Process llama-server -ErrorAction SilentlyContinue) }
 
@@ -612,7 +715,10 @@ function Start-WhisperServer([string]$model) {
 }
 
 if ($TestLocal) {
-    $p = @{ url = if ($TestUrl) { $TestUrl } else { $LocalProbeUrl }; model = "qwen"; key = ""; extra = "" }
+    # 端点走 local-llm.conf（页1 同源）；模型取清单现值（留空=请求体不带 model）
+    $tBase = Get-LlamaBaseUrl
+    $tUrl = if ($TestUrl) { $TestUrl } else { "$tBase/v1/chat/completions" }
+    $p = @{ url = $tUrl; model = ([string](Read-LocalLlmConf).model).Trim(); key = ""; extra = "" }
     $res = Test-Endpoint $p
     if ($res.ok) { Write-Host "TestLocal: PASS —— $($res.msg)"; exit 0 }
     Write-Host "TestLocal: FAIL —— $($res.msg)"; exit 1
@@ -758,8 +864,46 @@ if ($SelfTest) {
            ($prRows[3].llm_model -eq "glm-5.3-flash") -and ($prRows[4].llm_model -eq "deepseek-flash") -and
            ("$($prRows[3].asr_model)".Trim() -eq "") -and ((Get-PresetNames).Count -eq 3)
     $ok = $ok -and $okP
+    # ---- 页1 本地端点（local-llm.conf 首节；12-24 对齐 Linux 逐键重排页）----
+    $tmpLL = Join-Path $env:TEMP "lingxi-st-local-llm.conf"
+    if (Test-Path $tmpLL) { Remove-Item $tmpLL, "$tmpLL.bak" -Force -ErrorAction SilentlyContinue }
+    $origLL = $Script:LocalLlmPath
+    $Script:LocalLlmPath = $tmpLL
+    # 缺文件 → 缺省端点（read_local_llm 同款）+ 超时口径三态（0=留空/超界 clamp/非数字无效）
+    $llc = Read-LocalLlmConf
+    $okL = (($llc.url).Trim() -eq "http://127.0.0.1:8080") -and
+           (([string]$llc.model).Trim() -eq "") -and (([string]$llc.timeout).Trim() -eq "")
+    $n1 = Normalize-RerankTimeout "1200"
+    $n0 = Normalize-RerankTimeout "0"
+    $okL = $okL -and ($null -ne $n1) -and ($n1.conf -eq "1200") -and
+           ($null -ne $n0) -and ($n0.conf -eq "") -and ($n0.display -eq "0") -and
+           ($null -eq (Normalize-RerankTimeout "abc")) -and
+           ($null -eq (Normalize-RerankTimeout "-5")) -and
+           ((Normalize-RerankTimeout "70000").conf -eq "60000")
+    # 写三字段 → 回读（缺省头生成；模型/超时落行）
+    Write-LocalLlmConf "http://127.0.0.1:8080" "qwen-local" "1200"
+    $llc = Read-LocalLlmConf
+    $rawLL = [System.IO.File]::ReadAllText($tmpLL)
+    $okL = $okL -and (($llc.url).Trim() -eq "http://127.0.0.1:8080") -and ($llc.model -eq "qwen-local") -and
+           ($llc.timeout -eq "1200") -and $rawLL.Contains("模型 = qwen-local") -and
+           $rawLL.Contains("超时 = 1200") -and $rawLL.Contains("# 灵犀逐键重排本地端点")
+    # 手写头注释 + 其余节保留；清空模型/超时=行消失（test_lxconf 同款断言）
+    [System.IO.File]::WriteAllText($tmpLL,
+        "# 主人手写头注释`n[本地重排]`n名称 = 本地重排`n地址 = http://127.0.0.1:8080`n模型 = qwen-local`n超时 = 1200`n`n[备用]`n名称 = 备用`n地址 = http://10.0.0.8:8080`n模型 = spare`n",
+        $utf8NoBomEnc)
+    Write-LocalLlmConf "http://127.0.0.1:8081" "" ""
+    $llc = Read-LocalLlmConf
+    $rawLL = [System.IO.File]::ReadAllText($tmpLL)
+    $okL = $okL -and (($llc.url).Trim() -eq "http://127.0.0.1:8081") -and
+           (([string]$llc.model).Trim() -eq "") -and (([string]$llc.timeout).Trim() -eq "") -and
+           $rawLL.Contains("# 主人手写头注释") -and $rawLL.Contains("[备用]") -and
+           $rawLL.Contains("模型 = spare") -and (-not $rawLL.Contains("模型 = qwen-local")) -and
+           (-not $rawLL.Contains("超时 =")) -and (Test-Path "$tmpLL.bak")
+    Remove-Item $tmpLL, "$tmpLL.bak" -Force -ErrorAction SilentlyContinue
+    $Script:LocalLlmPath = $origLL
+    $ok = $ok -and $okL
     foreach ($f in @($tmpL, $tmpA, $tmpR, $tmpV)) { if (Test-Path $f) { Remove-Item $f -Force } }
-    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关 + 平台模板）"; exit 0 }
+    if ($ok) { Write-Host "SelfTest: PASS（重建合并 + 回读 + 双链生成 + 修剪 + voice.json + input.conf 上屏开关 + 平台模板 + 本地端点）"; exit 0 }
     Write-Host "SelfTest: FAIL"; exit 1
 }
 
@@ -1101,18 +1245,42 @@ $xamlStr = @'
 
             <Border Style="{StaticResource CardBox}">
               <StackPanel>
-                <TextBlock Style="{StaticResource CardTitle}"
-                           Text="逐键级 AI 重排（打字时候选排序）· 本地 Qwen3-1.7B"/>
-                <Grid>
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                  </Grid.ColumnDefinitions>
-                  <TextBlock x:Name="rerankStatus" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                  <Button x:Name="rerankToggle" Grid.Column="1" Content="开/关 本地进程"/>
-                </Grid>
-                <TextBlock Style="{StaticResource SubText}" Margin="0,10,0,0"
+                <TextBlock Style="{StaticResource CardTitle}" Text="状态"/>
+                <TextBlock Style="{StaticResource SubText}"
                            Text="逐键级仅支持本地模型，云端模型有延迟不达标。"/>
+                <TextBlock x:Name="rerankTitle" Margin="0,12,0,0" FontSize="14"
+                           FontWeight="SemiBold" Text="本地模型 :8080 · 探测中…"/>
+                <TextBlock x:Name="rerankDetail" Style="{StaticResource SubText}" Margin="0,4,0,0"/>
+              </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource CardTitle}" Text="本地端点"/>
+                <TextBlock Style="{StaticResource SubText}"
+                           Text="模型留空 = 请求体不带 model（本地 llama-server 口径）；超时 0 = 留空（服务端默认 250ms）。"/>
+                <Grid Margin="0,14,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="150"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock Grid.Row="0" Grid.Column="0" Text="地址（含端口）" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="rerankUrl" Grid.Row="0" Grid.Column="1" Margin="0,0,0,10"/>
+                  <TextBlock Grid.Row="1" Grid.Column="0" Text="模型" VerticalAlignment="Center" Margin="0,0,12,10"/>
+                  <TextBox x:Name="rerankModel" Grid.Row="1" Grid.Column="1" Margin="0,0,0,10"/>
+                  <TextBlock Grid.Row="2" Grid.Column="0" Text="超时（毫秒）" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                    <!-- Padding=0 覆盖隐式样式 14,6：32dp 小方按钮否则内容区只剩 2px，单字符被裁没 -->
+                    <Button x:Name="rerankTimeoutDec" Content="−" Width="32" Padding="0" Margin="0,0,6,0"/>
+                    <TextBox x:Name="rerankTimeout" Width="110" HorizontalContentAlignment="Center"/>
+                    <Button x:Name="rerankTimeoutInc" Content="＋" Width="32" Padding="0" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </Grid>
               </StackPanel>
             </Border>
 
@@ -1538,25 +1706,29 @@ function Sync-WhisperCombos([switch]$NotRunningHint) {
 }
 
 function Update-LocalStatus {
-    # 两族本地进程状态（页1 与页3 本地组共用同一判定）
-    $rerankStatus = $win.FindName("rerankStatus")
+    # 两族本地进程状态（页1 状态行 + 页3 本地组共用同一判定）。页1 口径=Linux
+    # 逐键重排页（12-24 对齐）：只读探测（启停归页3 开关），基址=local-llm.conf
+    # 地址，模型名取 /v1/models 现役（同 llama_status）
+    $rerankTitle = $win.FindName("rerankTitle")
+    $rerankDetail = $win.FindName("rerankDetail")
     $localLlamaRow = $win.FindName("localLlamaRow")
     $localWhisperRow = $win.FindName("localWhisperRow")
-    try {
-        $hh = Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing -TimeoutSec 2
-        $llamaOk = $true
-    } catch { $llamaOk = $false }
-    $llamaProc = Get-Process llama-server -ErrorAction SilentlyContinue
-    $pidTxt = if ($llamaProc) { " · PID " + ($llamaProc.Id -join "/") } else { "" }
-    $t = if ($llamaOk) { $Script:BrOk } else { $Script:BrErr }
-    $rerankStatus.Foreground = $t
+
+    $st = Get-LlamaStatus
+    $t = if ($st.running) { $Script:BrOk } else { $Script:BrErr }
+    $rerankTitle.Foreground = $t
     $localLlamaRow.Foreground = $t
-    if ($llamaOk) {
-        $rerankStatus.Text = "运行中 · :8080 /health ok$pidTxt"
-        $localLlamaRow.Text = "llama.cpp · :8080 · Qwen3-1.7B（逐键级 AI 重排）· 运行中$pidTxt"
+    $mname = "模型名未知"
+    if (("$($st.model)").Trim() -ne "") { $mname = [IO.Path]::GetFileName(("$($st.model)").Trim()) }
+    $pidTxt = if (($st.pid) -ne "") { " · PID $($st.pid)" } else { "" }
+    if ($st.running) {
+        $rerankTitle.Text = "本地模型 :8080 · 运行中"
+        $rerankDetail.Text = "$mname · $($st.url)$pidTxt"
+        $localLlamaRow.Text = "llama.cpp · $($st.url) · $mname（逐键级 AI 重排）· 运行中$pidTxt"
     } else {
-        $rerankStatus.Text = "未运行——点「开/关 本地进程」拉起（逐键重排暂不可用，云端链不受影响）"
-        $localLlamaRow.Text = "llama.cpp · :8080 · Qwen3-1.7B（逐键级 AI 重排）· 未运行"
+        $rerankTitle.Text = "本地模型 :8080 · 未运行"
+        $rerankDetail.Text = "逐键重排暂不可用（重排静默跳过），云端链不受影响"
+        $localLlamaRow.Text = "llama.cpp · $($st.url) · 未运行（逐键级 AI 重排；点右侧「开/关」拉起）"
     }
 
     $wOk = $false
@@ -1594,6 +1766,11 @@ function Toggle-Llama {
     }
     Update-LocalStatus
 }
+
+# 两处 llama 开关=同一动作。12-24 对齐轮实勘：WPF 重写以来两按钮均未挂接
+# （Toggle-Llama 零调用点，git -S 全史佐证——「开/关 本地进程」「开/关」点了
+# 没反应的真根因）；页1 按钮随本轮撤除后，页3 为唯一启停入口。
+$win.FindName("localLlamaBtn").Add_Click({ Toggle-Llama })
 
 # ---- 语音页①/页3 识别模型选择（选择即存：写 voice.json；服务运行中→重启就绪，
 #      未运行→仅保存不拉起——默认关拍板，启停只归页3 开关；两框任一改动即同步）----
@@ -1661,6 +1838,77 @@ $win.FindName("rbEditor").Add_Checked({
         Write-VoiceEditorConf $true
         Set-Status "上屏方式已改为「弹出编辑窗」（语音编辑窗=1 已写入；下次语音起生效，无需重启输入法）" $false
     } catch { Set-Status "写入 input.conf 失败: $($_.Exception.Message)" $true }
+})
+
+# ---- 页1「本地端点」（local-llm.conf 首节 地址/模型/超时；600ms 去抖落盘，
+#      server 每次调用现读=保存即生效——Linux 逐键重排页 _on_local_llm 同口径；
+#      超时无效输入回弹上一有效值=SpinRow 语义）----
+$Script:RerankSyncing = $false
+$Script:RerankTimeoutLast = "0"
+$Script:RerankTimer = New-Object System.Windows.Threading.DispatcherTimer
+$Script:RerankTimer.Interval = [TimeSpan]::FromMilliseconds(600)
+$Script:RerankTimer.Add_Tick({
+    $Script:RerankTimer.Stop()
+    Save-RerankEndpoint
+})
+
+function Sync-RerankEndpointUi {
+    # 磁盘 → 字段（初载；RerankSyncing 挡 TextChanged 回环）
+    $c = Read-LocalLlmConf
+    $n = Normalize-RerankTimeout ([string]$c.timeout)
+    if ($null -eq $n) { $n = @{ conf = ""; display = "0" } }
+    $Script:RerankSyncing = $true
+    try {
+        $win.FindName("rerankUrl").Text = ([string]$c.url).Trim()
+        $win.FindName("rerankModel").Text = ([string]$c.model).Trim()
+        $win.FindName("rerankTimeout").Text = $n.display
+        $Script:RerankTimeoutLast = $n.display
+    } finally {
+        $Script:RerankSyncing = $false
+    }
+}
+
+function Save-RerankEndpoint {
+    # 字段 → local-llm.conf（超时 0/空=留空=服务端默认 250ms）
+    if ($Script:RerankSyncing) { return }
+    $tBox = $win.FindName("rerankTimeout")
+    $n = Normalize-RerankTimeout $tBox.Text
+    if ($null -eq $n) {
+        $tBox.Text = $Script:RerankTimeoutLast
+        Set-Status "超时须为 0-60000 的整数（0=留空，服务端默认 250ms）——已回弹上一值" $true
+        return
+    }
+    $Script:RerankTimeoutLast = $n.display
+    if ($tBox.Text -ne $n.display) {
+        $Script:RerankSyncing = $true
+        $tBox.Text = $n.display
+        $Script:RerankSyncing = $false
+    }
+    try {
+        Write-LocalLlmConf $win.FindName("rerankUrl").Text $win.FindName("rerankModel").Text $n.conf
+        Set-Status "本地重排端点已保存（server 现读，保存即生效）" $false
+    } catch {
+        Set-Status "local-llm.conf 写入失败: $($_.Exception.Message)" $true
+    }
+}
+
+function Kick-RerankTimer {
+    if ($Script:RerankSyncing) { return }
+    $Script:RerankTimer.Stop()
+    $Script:RerankTimer.Start()
+}
+$win.FindName("rerankUrl").Add_TextChanged({ Kick-RerankTimer })
+$win.FindName("rerankModel").Add_TextChanged({ Kick-RerankTimer })
+$win.FindName("rerankTimeout").Add_TextChanged({ Kick-RerankTimer })
+$win.FindName("rerankTimeoutDec").Add_Click({
+    $n = Normalize-RerankTimeout $win.FindName("rerankTimeout").Text
+    $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
+    $win.FindName("rerankTimeout").Text = "$([Math]::Max(0, $v - 100))"
+})
+$win.FindName("rerankTimeoutInc").Add_Click({
+    $n = Normalize-RerankTimeout $win.FindName("rerankTimeout").Text
+    $v = if ($null -ne $n) { ([long]$n.display) } else { 0L }
+    $win.FindName("rerankTimeout").Text = "$([Math]::Min(60000, $v + 100))"
 })
 
 # ---- 页3「浏览…」清单外 ggml（选中即走「选择即存」路径；语音页① 只做选择，
@@ -2038,6 +2286,7 @@ if (-not $AutoSaveTest) {
     Sync-CloudUi
     Sync-WhisperCombos
     Sync-VoiceEditorUi
+    Sync-RerankEndpointUi
     # 测试钩子：LINGXI_CONFIG_TAB=1 逐键重排 / 2 语音 / 3 模型配置 直开对应
     # 页（截图目检用，无副作用）
     $tabNo = 0
@@ -2152,10 +2401,19 @@ if ($ProbeDlg) {
         $d.FindName("tpl").SelectedIndex = 3   # 空白平台
         $okD = $okD -and (-not $d.FindName("swLlm").IsEnabled) -and (-not $d.FindName("swAsr").IsEnabled) -and
                ($d.FindName("tplHint").Text -like "*空白平台*")
+        # 页1 逐键重排（12-24 对齐轮）：端点字段已填 + 探测状态行出结果 + 旧开关按钮确已撤
+        $okD = $okD -and ($null -ne $win.FindName("rerankUrl")) -and
+               ($null -ne $win.FindName("rerankTimeoutDec")) -and
+               ($null -eq $win.FindName("rerankToggle")) -and
+               ((([string]$win.FindName("rerankUrl").Text)).Trim() -ne "") -and
+               ($win.FindName("rerankTimeout").Text -match '^\d+$')
+        Update-LocalStatus
+        $okD = $okD -and ((($win.FindName("rerankTitle").Text) -like "*运行中") -or
+                          (($win.FindName("rerankTitle").Text) -like "*未运行"))
     } catch {
         Write-Host "ProbeDlg: FAIL（$($_.Exception.Message)）"; $win.Close(); exit 1
     }
-    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉 + 副标题/勾链开关联动）"; $win.Close(); exit 0 }
+    if ($okD) { Write-Host "ProbeDlg: PASS（四模板下拉联动 + 页1 端点字段/状态行/开关撤除）"; $win.Close(); exit 0 }
     Write-Host "ProbeDlg: FAIL"; $win.Close(); exit 1
 }
 
