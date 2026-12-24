@@ -70,20 +70,18 @@ LAUNCHER
     mkdir -p "$apps_dir"
     sed "s|__PREFIX__|$PREFIX|g" "$ROOT/settings/org.lingxi.Settings.desktop" > "$apps_dir/org.lingxi.Settings.desktop"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$apps_dir" 2>/dev/null || true
-    # 桌面旧快捷方式「灵犀云端模型配置」（文本编辑器开两链）→ 换成设置界面
-    # （两链自 2026-12-24 起为设置按清单生成的服务链，手改会被覆盖，旧入口收敛）。
-    # 幂等：已是设置界面入口则不动；原文件留 .bak。
+    # 桌面快捷方式入口撤除（12-24 主人拍板「桌面快捷方式已无需设置，可以删除，
+    # 另外两个入口保留」——顶栏右键菜单/应用网格/fcitx5 配置工具入口已覆盖）。
+    # 幂等清理既有「灵犀云端模型配置」（含当日早前换装的设置入口版与 .bak）；
+    # 本段从无新建逻辑——新机部署桌面本无此文件，不会新建任何灵犀桌面快捷方式。
     desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/桌面")"
-    old_link="$desktop_dir/lingxi-cloud-llm.desktop"
-    if [ -f "$old_link" ] && ! grep -q "lingxi-settings" "$old_link"; then
-        cp "$old_link" "$old_link.bak"
-        sed -i -e "s|^Name=.*|Name=灵犀输入法设置|" \
-               -e "s|^GenericName=.*|GenericName=输入法设置|" \
-               -e "s|^Comment=.*|Comment=双拼/模糊音/联想/语音热键/逐键重排端点/云端识别整理链/云端模型——改动即存、保存即生效|" \
-               -e "s|^Exec=.*|Exec=$PREFIX/bin/lingxi-settings|" \
-               -e "s|^Icon=.*|Icon=lingxi|" "$old_link"
-        echo "桌面快捷方式已换为设置界面（原文件留 $old_link.bak）"
-    fi
+    for old_link in "$desktop_dir/lingxi-cloud-llm.desktop" \
+                    "$desktop_dir/lingxi-cloud-llm.desktop.bak"; do
+        if [ -f "$old_link" ]; then
+            rm -f "$old_link"
+            echo "桌面快捷方式已撤（$old_link）"
+        fi
+    done
 fi
 
 echo "[3/5] 构建并安装 fcitx5 addon"

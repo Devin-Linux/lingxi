@@ -164,7 +164,8 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
   回滚 35B：直接用桌面 Qwen3.6 开关（`~/models/Qwen3.6-35B-A3B.sh`，同 :8080）。
 - 历史显存账（35B 时代，退役前）：Q3_K_XL（ncm12）占 ~12.4GiB，whisper 峰值
   再增 ~1.0GB，4060 Ti 16GB 只剩 ~2.6GiB——退役后 4B 形态整卡 ~3.5GiB（见上）。
-- 桌面快捷方式“灵犀输入法 LLM”双击弹菜单（`menu` 子命令，约 3 秒就绪）；
+- 启停菜单走机外「模型控制台」或 `scripts/start-llama-ab.sh menu`（`menu`
+  子命令，约 3 秒就绪；桌面快捷方式已撤——12-24 入口收敛）；
   35B 走 Qwen3.6 桌面开关。
 - 确认：`nvidia-smi` 看占用，`curl 127.0.0.1:8080/health` 看模型就绪。
 
