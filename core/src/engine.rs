@@ -58,17 +58,6 @@ pub struct InputCfg {
     /// 最后一笔落到应用）。应用不认换行符提交时自动退化为行拼接，内容
     /// 仍完整；写 0 退回压平单行。随 input.conf 热重载，经 voice_poll 下发。
     pub voice_multiline: bool,
-    /// A19 句尾联想（2026-12-06，缺省关）：上屏后候选窗出下一个词（词库
-    /// 成组词+个人邻接对，数据驱动；分号/数字续选链式）。11-22 的 LLM 生成
-    /// 版实机判鸡肋撤除（011ac1c），本版按搜狗「词语联想」数据驱动模式重做。
-    /// addon 经 query 响应的 assoc_tail 标志感知开关（每次查询刷新，热重载
-    /// 即生效）。
-    pub assoc_tail: bool,
-    /// A22 联想 LLM 筛选（2026-12-06，主人拍板「词库出词、大模型筛选」，
-    /// 缺省关）：assoc_next 合并池扩到 8 条，:8080 在线时 LLM 按会话上文
-    /// 挑 3 个最衔接的（A9 同款纪律——只从候选挑、绝不生成）。两阶段：
-    /// 联想窗先出数据序（不空窗），筛选就绪后原窗替换。
-    pub assoc_llm_filter: bool,
     /// A23 语音整理深度（2026-12-06，主人拍板「短口语不用整理、说正事
     /// 自动深整理」）：Auto=按长度自动（<阈值轻整理=现行为，≥阈值深整理
     /// =去叹词+正式书面+条理化，内容保真有 sanitize 长度守门），Light=
@@ -76,17 +65,6 @@ pub struct InputCfg {
     pub voice_organize_depth: OrganizeDepth,
     /// A23 深整触发字数阈值（Auto 态用；转写字数 ≥ 此值走深整，缺省 40）。
     pub voice_deep_min_chars: u32,
-    /// A19 降噪门槛（2026-12-07，主人实机拍板「联想过于活跃」）：句尾联想
-    /// 词库成组词参与门槛——词条 weight < 此值不进联想池，缺省 5 万只留
-    /// 成语/俗语级强搭配（生日快乐 58750 过、生日蛋糕 2 万拦）。个人两层
-    /// 不受影响（个人邻接对走 learn 层、学习词条 f64::MAX 旁路）；A17
-    /// 中途联想门槛恒 1 万不变（ASSOC_MIN_WEIGHT）。
-    pub assoc_dict_min_weight: f64,
-    /// A19 降噪二（2026-12-07，主人拍板「单字不弹」）：上屏词字数 <
-    /// 此值不弹联想窗（只拦弹窗下发，个人对挖掘/学习照常）——打字流
-    /// 最高频 commit 是单字（的/了/是），其联想是纯频率噪声（实测样本
-    /// 弹出率 95%→40%）。缺省 2；写 1 = 恢复「任何词都弹」。
-    pub assoc_min_popup_len: u32,
     /// 静音自动停档位（2026-12-22 两端对齐轮，缺省 2000=win 同款）：说话
     /// 之后的连续静音达此时长自动结束录音进入识别。0=关。env
     /// LINGXI_VOICE_SILENCE_STOP_MS 显式设置优先于本值（win 拉起注入
@@ -131,12 +109,8 @@ impl Default for InputCfg {
             scheme: Scheme::QuanPin,
             fuzzy: crate::fuzzy::Fuzzy::off(),
             voice_multiline: true,
-            assoc_tail: false,
-            assoc_llm_filter: false,
             voice_organize_depth: OrganizeDepth::Auto,
             voice_deep_min_chars: 40,
-            assoc_dict_min_weight: 50_000.0,
-            assoc_min_popup_len: 2,
             voice_silence_stop_ms: 2_000,
             voice_editor: false,
             voice_local_asr: true,
@@ -207,9 +181,8 @@ pub struct LearnedDict {
 /// - `ASSOC_TOPK`：每次查询最多注入的联想边数（常量级，不参与 top-64 边剪枝）。
 /// - `ASSOC_MIN_WEIGHT`：词库词条参与联想的权重门槛——联想池只收 ≥1 万
 ///   权重词条，weight=100 抓取层碎片不得经联想涌入候选窗；学习层不限
-///   （个人化恒参与）。A17 中途联想（assoc_edges）恒用此值；A19 句尾
-///   联想（assoc_after）2026-12-07 起 conf 可调（降噪缺省 5 万，
-///   InputCfg::assoc_dict_min_weight）。
+///   （个人化恒参与）。A17 中途联想（assoc_edges）恒用此值
+///   〔句尾联想已随 2026-12-24 撤除轮退场，撤除记录见 FEATURES §4 A32〕。
 pub const ASSOC_PENALTY: f64 = 3.0;
 pub const ASSOC_TOPK: usize = 16;
 pub const ASSOC_MIN_WEIGHT: f64 = 10000.0;
@@ -1452,91 +1425,6 @@ impl Engine {
             .collect()
     }
 
-    /// A19 句尾联想（2026-12-06）：给定已上屏词的拼音（空格分音节，如
-    /// "sheng ri"），返回词库中以它为前缀的更长词条（成组词）——
-    /// (源词, 剩余文本, 剩余拼音, 排序分) 降序 top-k。如 "sheng ri" →
-    /// 词条「生日快乐」→ ("生日快乐", "快乐", "kuai le", …)。
-    /// 源词列供 protocol assoc_next 做「A17 前缀选中 × A19 句尾联想」互斥
-    /// （2026-12-07 主人实机：前缀选中上屏后，已打拼音是整词前缀，本函数
-    /// 会把**刚上屏词自己**拆出剩余部分发回——闲看庭前花开花落→庭前花开花落；
-    /// 调用方跳过源头=刚上屏词的条目）。
-    /// 复用 A17 联想的音节对齐判定（杜绝跨边界假前缀）与首音节桶扫描；
-    /// 与 A17 的分工：A17 是「输入打到一半」的组合态候选，本函数是
-    /// 「已上屏词」的下一个词查询（server assoc_next op 调用，不在逐键
-    /// 热路径上）。中文词一字一音节恒成立，剩余文本=word.chars().skip(typed)。
-    /// 学习层同口径参与（个人长词成组）；模糊音不折叠（同 A17 口径）。
-    /// `min_weight`：词库词条参与门槛（A19 降噪 2026-12-07 conf 可调，
-    /// 缺省 5 万；调用方传 InputCfg::assoc_dict_min_weight）。
-    pub fn assoc_after(
-        &self,
-        py: &str,
-        k: usize,
-        min_weight: f64,
-    ) -> Vec<(String, String, String, f64)> {
-        let norm = py.trim().to_lowercase().replace('ü', "v");
-        let joined = norm.replace(' ', "");
-        let n = joined.len();
-        if n == 0 {
-            return vec![];
-        }
-        // 查询音节序列（上屏词注音的分段是权威的）：连写前缀相等 ⇏ 分段
-        // 一致（daxian=da|xian 也=da|xi|an），逐段比对见 scan_one（#30①）。
-        let q_syls: Vec<&str> = norm.split(' ').filter(|s| !s.is_empty()).collect();
-        // 首音节桶键：上屏词的注音本就是合法音节序列，取第一段直查。
-        let first = norm.split(' ').next().unwrap_or(&norm).to_string();
-        // 词条命中判定与 A17 assoc_edges 同构（连写前缀 + 音节对齐 + 分段
-        // 一致三保险）；输出 (源词, 剩余文本, 剩余拼音, 排序分)。
-        // 中文词一字一音节恒成立。
-        let mut out: Vec<(f64, String, String, String)> = Vec::new();
-        let scan_one = |word: &str, epy: &str, py_joined: &str, weight: f64,
-                            score: f64, n_syl: usize,
-                            out: &mut Vec<(f64, String, String, String)>| {
-            if weight < min_weight
-                || py_joined.len() <= n
-                || !py_joined.starts_with(&joined)
-            {
-                return;
-            }
-            let Some(typed) = syl_aligned_typed(epy, n) else {
-                return;
-            };
-            // 分段一致守卫（#30①）：词条前 typed 个音节必须与查询音节序列
-            // 逐段相等——拦 [da][xi][an][…] 分段词条冒充 [da][xian] 的连写
-            // 前缀命中（大西安的→「的」误入「大仙」的联想）。
-            if epy.split(' ').take(typed).ne(q_syls.iter().copied()) {
-                return;
-            }
-            let rest_py = epy.split(' ').skip(typed).collect::<Vec<_>>().join(" ");
-            let rest_text: String = word.chars().skip(typed).collect();
-            if !rest_text.is_empty() {
-                out.push((
-                    score - ASSOC_PENALTY * (n_syl - typed) as f64,
-                    word.to_string(),
-                    rest_text,
-                    rest_py,
-                ));
-            }
-        };
-        if let Some(entries) = self.dict.by_first.get(first.as_str()) {
-            for e in entries {
-                scan_one(e.word, e.py, &e.py_joined, e.weight, e.score, e.n_syl, &mut out);
-            }
-        }
-        let learned = Arc::clone(&self.learned.read().unwrap());
-        for (key, entries) in learned.by_first.iter() {
-            if *key != first {
-                continue;
-            }
-            for e in entries {
-                scan_one(&e.word, &e.py, &e.py_joined, f64::MAX, e.score, e.n_syl, &mut out);
-            }
-        }
-        out.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        out.truncate(k);
-        out.into_iter()
-            .map(|(score, src, rest_text, rest_py)| (src, rest_text, rest_py, score))
-            .collect()
-    }
 }
 
 /// 音节对齐判定（A17 联想共用）：输入连写长度 n 是否恰等于词条 py 前
@@ -1544,8 +1432,8 @@ impl Engine {
 /// n（输入末音节横跨词条音节边界，如 shijian 末音节 jian 撞词条
 /// shi|jia|neng）→ None。连写前缀比较只保证对应段逐字节相等、不保证
 /// 分段一致（daxian=da|xian 也=da|xi|an）——A17 侧输入分段即用户按键
-/// 切分，同串异段出词可辩护；assoc_after 手持上屏词权威分段，另做
-/// 逐段相等守卫（#30①）。
+/// 切分，同串异段出词可辩护；句尾联想（已撤）曾另做逐段相等守卫
+/// （#30①）。
 fn syl_aligned_typed(py: &str, n: usize) -> Option<usize> {
     let mut acc = 0usize;
     let mut typed = 0usize;
@@ -1911,77 +1799,6 @@ mod tests {
         );
     }
 
-    /// A19 句尾联想（assoc_after）：已上屏词 → 词库成组词剩余部分。
-    /// 「生日」→「生日快乐」出「快乐」；非前缀词条不出；音节对齐
-    /// （xi|an 词条不被 xian 单音节词前缀误配）。
-    #[test]
-    fn assoc_after_returns_group_word_remainder() {
-        let e = engine(&[
-            ("生日快乐", "sheng ri kuai le", 58_750.0),
-            ("生日", "sheng ri", 412_105.0),
-            ("快乐", "kuai le", 500_532.0),
-            ("天外飞仙", "tian wai fei xian", 7_650.0),
-            ("西安人", "xi an ren", 100_000.0),
-            ("先人", "xian ren", 80_000.0),
-            ("生日蛋糕", "sheng ri dan gao", 20_000.0),
-        ]);
-        let items = e.assoc_after("sheng ri", 8, ASSOC_MIN_WEIGHT);
-        let texts: Vec<&str> = items.iter().map(|(_s, t, _, _)| t.as_str()).collect();
-        assert!(
-            texts.contains(&"快乐") && texts.contains(&"蛋糕"),
-            "成组词剩余应出现: {texts:?}"
-        );
-        assert!(!texts.contains(&"生日"), "自身不该在联想里: {texts:?}");
-        // 源词列正确（快乐来自词条「生日快乐」，供 assoc_next 做 A17×A19 互斥）
-        let kuaile = items.iter().find(|(_s, t, _, _)| t == "快乐").unwrap();
-        assert_eq!(kuaile.0, "生日快乐");
-        assert_eq!(kuaile.2, "kuai le");
-        // 非前缀输入无联想
-        assert!(
-            e.assoc_after("tian wai x", 8, ASSOC_MIN_WEIGHT).is_empty(),
-            "不匹配前缀应空"
-        );
-        // 音节对齐：xian（单音节）不得撞 xi|an 词条——先人(xian ren) 可配，
-        // 西安人(xi an ren) 不可配
-        let xian = e.assoc_after("xian", 8, ASSOC_MIN_WEIGHT);
-        let xt: Vec<&str> = xian.iter().map(|(_s, t, _, _)| t.as_str()).collect();
-        assert!(xt.contains(&"人"), "先人剩余应出: {xt:?}");
-        assert!(!xt.contains(&"安人"), "跨边界假前缀不得出: {xt:?}");
-    }
-
-    /// A19 降噪门槛（2026-12-07）：词库成组词按调用方门槛过滤——5 万档
-    /// 只留强搭配（生日快乐 58750 过、生日蛋糕 2 万拦），1 万档照旧全出。
-    /// 降噪只动词库层：学习词条 f64::MAX 旁路、个人邻接对走 learn 层，
-    /// 均不受此门槛影响。
-    #[test]
-    fn assoc_after_weight_threshold_gates_dict_layer() {
-        let e = engine(&[
-            ("生日快乐", "sheng ri kuai le", 58_750.0),
-            ("生日蛋糕", "sheng ri dan gao", 20_000.0),
-        ]);
-        let wide = e.assoc_after("sheng ri", 8, 10_000.0);
-        let wt: Vec<&str> = wide.iter().map(|(_s, t, _, _)| t.as_str()).collect();
-        assert!(wt.contains(&"快乐") && wt.contains(&"蛋糕"), "1万档全出: {wt:?}");
-        let strong = e.assoc_after("sheng ri", 8, 50_000.0);
-        let st: Vec<&str> = strong.iter().map(|(_s, t, _, _)| t.as_str()).collect();
-        assert!(st.contains(&"快乐"), "强搭配应过 5 万档: {st:?}");
-        assert!(!st.contains(&"蛋糕"), "普通词组 5 万档应拦: {st:?}");
-    }
-
-    /// #30① joined-prefix 碰撞守卫：连写前缀相等 ⇏ 分段一致——上屏
-    /// 「大仙」(da|xian) 不得撞 [da][xi][an] 分段的词条（大西安的→「的」
-    /// 误入联想）；同分段真延伸（大先师→「师」）照常。
-    #[test]
-    fn assoc_after_rejects_cross_segmentation_prefix() {
-        let e = engine(&[
-            ("大西安的", "da xi an de", 100_000.0),
-            ("大先师", "da xian shi", 100_000.0),
-        ]);
-        let items = e.assoc_after("da xian", 8, ASSOC_MIN_WEIGHT);
-        let texts: Vec<&str> = items.iter().map(|(_s, t, _, _)| t.as_str()).collect();
-        assert!(!texts.contains(&"的"), "跨分段假前缀不得出: {texts:?}");
-        assert!(texts.contains(&"师"), "同分段真延伸应出: {texts:?}");
-    }
 
     /// #30④ 边剪枝 pos==0 豁免：>64 边竞争时 partial 全覆盖边（组合层
     /// ext1 真词延伸的原料）不得被 top-64 剪出池——fuz 断尾场景，70 个

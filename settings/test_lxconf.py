@@ -292,18 +292,16 @@ class TestInputConf(unittest.TestCase):
         self.assertEqual(cfg["scheme"], "全拼")
         self.assertFalse(cfg["fuzzy"])
         self.assertTrue(cfg["voice_multiline"])
-        self.assertFalse(cfg["assoc_tail"])
-        self.assertFalse(cfg["assoc_llm_filter"])
         self.assertEqual(cfg["voice_organize_depth"], "自动")
         self.assertEqual(cfg["voice_deep_min_chars"], 40)
-        self.assertEqual(cfg["assoc_dict_min_weight"], 50000.0)
-        self.assertEqual(cfg["assoc_min_popup_len"], 2)
         self.assertEqual(cfg["voice_silence_stop_ms"], 2000)
         self.assertFalse(cfg["voice_editor"], "12-24 缺省直投")
         self.assertTrue(cfg["voice_local_asr"])
         self.assertEqual(cfg["voice_double_tap_ms"], 500)
 
     def test_parse_keys_and_aliases(self):
+        # 联想四键已随 2026-12-24 撤除轮退场（FEATURES §4 A32）：conf 里的
+        # 残留键按未知键忽略（server 同口径），不再进配置表。
         self.p.input_conf.write_text(
             "方案 = 小鹤\n模糊音 = zh-z, n-l\n句尾联想 = 1\n联想筛选 = 开\n"
             "voice_organize_depth = deep\n语音深整阈值 = 80\n联想词库门槛 = 10000\n"
@@ -312,12 +310,10 @@ class TestInputConf(unittest.TestCase):
         c = read_input_conf(self.p)
         self.assertEqual(c["scheme"], "小鹤")
         self.assertEqual(fuzzy_parse(c["fuzzy"]), (False, {"zh-z", "n-l"}))
-        self.assertTrue(c["assoc_tail"])
-        self.assertTrue(c["assoc_llm_filter"])
+        self.assertNotIn("assoc_tail", c)
+        self.assertNotIn("assoc_llm_filter", c)
         self.assertEqual(c["voice_organize_depth"], "深")
         self.assertEqual(c["voice_deep_min_chars"], 80)
-        self.assertEqual(c["assoc_dict_min_weight"], 10000.0)
-        self.assertEqual(c["assoc_min_popup_len"], 1)
         self.assertEqual(c["voice_silence_stop_ms"], 1500)
         self.assertTrue(c["voice_editor"])
         self.assertFalse(c["voice_local_asr"])

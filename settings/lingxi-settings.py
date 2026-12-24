@@ -349,27 +349,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.fuzzy_exp.add_suffix(btn_none)
         g1.add(self.fuzzy_exp)
 
-        g2 = Adw.PreferencesGroup(title="联想")
-        self.assoc_tail = Adw.SwitchRow(
-            title="句尾联想",
-            subtitle="上屏后候选窗出下一个词（词库成组词+个人搭配；分号/空格续选，字母键清窗；缺省关）")
-        self.assoc_tail.connect("notify::active", self._on_input_switch, "句尾联想")
-        g2.add(self.assoc_tail)
-        adv = Adw.ExpanderRow(title="联想门槛微调",
-                              subtitle="降噪（2026-12-07 主人实机拍板口径：缺省只留强搭配、单字不弹）")
-        self.assoc_weight = Adw.SpinRow.new_with_range(1000, 1000000, 1000)
-        self.assoc_weight.set_title("联想词库门槛")
-        self.assoc_weight.set_subtitle("词条权重低于此值不进联想池（缺省 50000）")
-        self.assoc_weight.connect("changed", self._on_input_spin, "联想词库门槛", float)
-        adv.add_row(self.assoc_weight)
-        self.assoc_len = Adw.SpinRow.new_with_range(1, 9, 1)
-        self.assoc_len.set_title("联想最短词长")
-        self.assoc_len.set_subtitle("上屏词字数低于此值不弹联想窗（缺省 2，1=全弹）")
-        self.assoc_len.connect("changed", self._on_input_spin, "联想最短词长", int)
-        adv.add_row(self.assoc_len)
-        g2.add(adv)
-
-        g3 = Adw.PreferencesGroup(title="语音热键", description="改动即时生效（fcitx5 热重载）")
+        g2 = Adw.PreferencesGroup(title="语音热键", description="改动即时生效（fcitx5 热重载）")
         self.voice_dbl = Adw.SwitchRow(
             title="双击左 Ctrl 开始录音",
             subtitle="窗内两次干净点按开录（A24；录音中单击左 Ctrl 结束）")
@@ -396,8 +376,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.voice_dbl_ms.set_title("双击窗宽（毫秒）")
         self.voice_dbl_ms.set_subtitle("0 = 禁开录（录音中单击停不受影响）；缺省 500")
         self.voice_dbl_ms.connect("changed", self._on_dbl_ms)
-        g3.add(self.voice_dbl_ms)
-        return self._page(g1, g2, g3)
+        g2.add(self.voice_dbl_ms)
+        return self._page(g1, g2)
 
     # ---- 页2 逐键重排 ----
     def _page_rerank(self) -> Gtk.Widget:
@@ -421,13 +401,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.local_timeout.connect("changed", self._on_local_llm)
         g2.add(self.local_timeout)
 
-        g3 = Adw.PreferencesGroup(title="联想筛选")
-        self.assoc_filter = Adw.SwitchRow(
-            title="联想候选 LLM 筛选",
-            subtitle="句尾联想开启时：:8080 在线则 LLM 按上文从 8 条候选挑 3 个（只挑不生成，A22；缺省关）")
-        self.assoc_filter.connect("notify::active", self._on_input_switch, "联想筛选")
-        g3.add(self.assoc_filter)
-        return self._page(g1, g2, g3)
+        return self._page(g1, g2)
 
     # ---- 页3 语音 ----
     def _page_voice(self) -> Gtk.Widget:
@@ -512,10 +486,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         for g, cb in self.fuzzy_checks.items():
             cb.set_active(fz_all or g in fz_set)
         self._update_fuzzy_subtitle(fz_all, fz_set)
-        self.assoc_tail.set_active(ic["assoc_tail"])
-        self.assoc_weight.set_value(ic["assoc_dict_min_weight"])
-        self.assoc_len.set_value(ic["assoc_min_popup_len"])
-        self.assoc_filter.set_active(ic["assoc_llm_filter"])
         self.silence.set_value(ic["voice_silence_stop_ms"])
         self.depth.set_selected(("自动", "轻", "深").index(ic["voice_organize_depth"]))
         self.deep_chars.set_value(ic["voice_deep_min_chars"])

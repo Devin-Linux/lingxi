@@ -67,35 +67,10 @@ struct QueryResponse {
     // comment="AI↑"，addon 不渲染）
     std::string rerank;
     // A19 句尾联想开关（2026-12-06）：input.conf「句尾联想 =」的实时值，
-    // 每次查询刷新——addon 缓存此键决定 commit 后是否查联想词。
-    // 旧服务器无此键 → false（缺省关）。
-    bool assoc_tail = false;
 };
 
 // 解析 query 响应。未知键一律跳过（协议向前演进的保障，ctest 钉住）。
 bool parse_query(const std::string &resp, QueryResponse &out);
-
-// A19 句尾联想：{"op":"assoc_next","input":"...","text":"..."} →
-// {"ok":true,"items":[{"text":"快乐","py":"kuai le"},...]}
-std::string make_assoc_next(const std::string &input, const std::string &text,
-                            const std::string &context = "");
-
-// A19 四轮（2026-12-06）：删个人联想对 → {"ok":true,"removed":bool}
-// （prev=上一词文本, next=要删的联想词文本；input=上一词拼音）
-std::string make_assoc_remove(const std::string &input, const std::string &prev,
-                              const std::string &next);
-
-struct AssocItem {
-    std::string text;
-    std::string py;
-};
-// A22（2026-12-06）：filter = off|pending|ready——pending 时 addon 空闲续查，
-// ready 原窗替换为筛选序（两阶段联想，数据序先行不空窗）。
-struct AssocNextResult {
-    std::vector<AssocItem> items;
-    std::string filter;
-};
-bool parse_assoc_next(const std::string &resp, AssocNextResult &out);
 
 // A21 V 模式：{"op":"vmode_query","input":"vrq"} →
 // {"ok":true,"items":["2026年12月6日",...]}（items=纯字符串数组）

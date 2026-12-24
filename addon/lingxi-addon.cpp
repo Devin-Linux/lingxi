@@ -314,19 +314,6 @@ public:
     // P3-A3 标点多候选面板: 独立于组合态（buffer 恒空），数字键选择。
     bool punc_panel = false;
     std::vector<lingxi::Candidate> punc_cands;
-    // A19 句尾联想面板（2026-12-06）：组合上屏后出现（buffer 恒空），数字
-    // 1-3/分号续选（搜狗「词语联想」同款），字母键清窗进正常组合。数据=
-    // 词库成组词+个人邻接对（server assoc_next）；assoc_on 缓存 query 响应
-    // 的 assoc_tail 开关（每次查询刷新，input.conf 热重载即生效）。
-    bool assoc_panel = false;
-    std::vector<lingxi::Candidate> assoc_cands;
-    std::vector<std::string> assoc_pys; // 与 assoc_cands 一一对应（上屏打点）
-    bool assoc_on = false;
-    // 打开本窗的「上一词」(拼音, 文本)：删个人联想对（Shift+数字）与
-    // LLM 筛选续查（assoc_pending）都以此为准。
-    std::string assoc_prev_input;
-    std::string assoc_prev_text;
-    bool assoc_pending = false; // true = server 还在跑 LLM 筛选（两阶段续查）
     // 2026-11 语音输入: 触发键开关（A25 起双击左 Ctrl / VoiceHotkey 自定义）。voice=true 表示录音/识别中（吞普通键）；
     // voice_phase: recording|processing|error|done；voice_error 仅 error 时显示。
     bool voice = false;
@@ -481,9 +468,6 @@ public:
         if (state->english && state->punc_panel) {
             closePuncPanel(ic);  // 切英文态收起标点面板，不留悬挂面板
         }
-        if (state->english && state->assoc_panel) {
-            closeAssocPanel(ic);  // 切英文态收起联想窗，同上
-        }
         ic->updateUserInterface(UserInterfaceComponent::StatusArea);
     }
 
@@ -538,13 +522,6 @@ private:
     void closePuncPanel(InputContext *ic);
     /// 标点面板选词: 直接上屏（不记日志/不学习），并收起面板。
     void commitSilent(InputContext *ic, const std::string &text);
-    // ---- A19 句尾联想（2026-12-06）----
-    /// 关闭联想窗（收候选窗，不清输入流——调用方决定后续按键走向）。
-    void closeAssocPanel(InputContext *ic);
-    /// 上屏联想词（打点+学习同普通 commit 口径，input=联想词拼音），链式
-    /// 续查下一轮联想。
-    void commitAssocWord(InputContext *ic, size_t idx);
-    void assocRequery(InputContext *ic); // A22 联想筛选两阶段续查
     /// 更新面板并管理空闲定时器（A9）：先取消现有时序，再按需安排下一次空闲重查。
     /// nextPhase: 1=首查(350ms 后)，2=续查(250ms 步进，仅 rerank 仍 pending 时排)，
     /// 0=不再重查。pending 落定（ready/off）即自然停。
@@ -791,124 +768,6 @@ void LingxiEngine::commit(InputContext *ic, const std::string &text) {
     state->buf_pos = 0;
     client_.sendCommit(full, input); // M2 打点；M4 学习
     refresh(ic, 0); // 组合已上屏：清面板并取消空闲重查
-    // A19 句尾联想（2026-12-06）：组合上屏后查下一词候选。开关由每次
-    // query 响应的 assoc_tail 缓存（input.conf「句尾联想 =」缺省关）；
-    // full 含 CJK 才查（原样拼音上屏/Enter 裸顶不联想——不是词）。候选
-    // 全部来自词库成组词+个人邻接对（确定性数据）——11-22 LLM 生成版
-    // 实机判鸡肋撤除的教训就是无数据支撑（011ac1c），本版按搜狗
-    // 「词语联想」数据驱动模式重做。
-    if (state->assoc_on && !full.empty()) {
-        unsigned char c0 = static_cast<unsigned char>(full[0]);
-        bool has_cjk = c0 >= 0xE4 && c0 <= 0xE9; // UTF-8 CJK 统一汉字三字节首
-        if (has_cjk) {
-            state->assoc_pending = false; // 旧窗遗留作废（链式重开同理）
-            auto res = client_.assocNext(input, full, state->context);
-            if (!res.items.empty()) {
-                state->assoc_panel = true;
-                state->assoc_prev_input = input;
-                state->assoc_prev_text = full;
-                // 旧窗遗留的 cands/pys 一并作废再入新——只清 pending 不清
-                // cands 时 push_back 会接在旧条目后面（面板残留旧词，
-                // 与上方「旧窗遗留作废」注释语义不符，2026-12-09 复核 P2）
-                state->assoc_cands.clear();
-                state->assoc_pys.clear();
-                for (auto &it : res.items) {
-                    state->assoc_cands.push_back(lingxi::Candidate{it.text});
-                    state->assoc_pys.push_back(it.py);
-                }
-                rebuildCandidates(ic);
-                // A22 两阶段：LLM 筛选在途 → 空闲续查替换（350ms 首查，
-                // refresh(ic,0) 已在上方取消旧定时器，此处后置arming安全）
-                state->assoc_pending = res.filter == "pending";
-                if (state->assoc_pending) armIdleTimer(1);
-            }
-        }
-    }
-}
-
-// ---- A19 句尾联想（2026-12-06）----
-
-void LingxiEngine::closeAssocPanel(InputContext *ic) {
-    auto *state = ic->propertyFor(&factory_);
-    state->assoc_panel = false;
-    state->assoc_pending = false; // 在途筛选作废（A22）
-    state->assoc_cands.clear();
-    state->assoc_pys.clear();
-    // A19 五轮（2026-12-06）：此处不能走 rebuildCandidates——assoc 标志已
-    // 清，它会落到 all_cands 分支把**上一组合的候选**原样画回候选框
-    // （主人实机「已经输入了，词还在候选框中」）。显式收窗 + 清残渲染。
-    state->all_cands.clear();
-    auto &panel = ic->inputPanel();
-    panel.setCandidateList(nullptr);
-    ic->updateUserInterface(UserInterfaceComponent::InputPanel, true);
-}
-
-void LingxiEngine::commitAssocWord(InputContext *ic, size_t idx) {
-    auto *state = ic->propertyFor(&factory_);
-    if (idx >= state->assoc_cands.size()) return;
-    std::string text = state->assoc_cands[idx].text;
-    std::string py = state->assoc_pys[idx];
-    state->assoc_panel = false;
-    state->assoc_cands.clear();
-    state->assoc_pys.clear();
-    state->last_commit = text; // 语音编辑改写对象语义对齐（上一段上屏全文）
-    ic->commitString(text);
-    pushContext(state, text); // P0a 会话上文同普通 commit
-    // 打点+学习同普通 commit 口径（input=联想词拼音——学习自然发生；
-    // commits.log 本行成为邻接挖掘的下一跳节点，链式记忆由此积累）
-    client_.sendCommit(text, py);
-    // 收窗（A19 五轮）：不能走 rebuildCandidates——assoc 标志已清，会把
-    // 上一组合的 all_cands 残渲染回候选框（链式空时窗「关了又开旧的」）。
-    state->all_cands.clear();
-    {
-        auto &panel = ic->inputPanel();
-        panel.setCandidateList(nullptr);
-        ic->updateUserInterface(UserInterfaceComponent::InputPanel, true);
-    }
-    // 链式续选：再查一轮联想（毫秒级 IPC；空 = 无词，窗保持收起）
-    if (state->assoc_on) {
-        state->assoc_pending = false;
-        auto res = client_.assocNext(text, py, state->context);
-        if (!res.items.empty()) {
-            state->assoc_panel = true;
-            state->assoc_prev_input = py;
-            state->assoc_prev_text = text;
-            for (auto &it : res.items) {
-                state->assoc_cands.push_back(lingxi::Candidate{it.text});
-                state->assoc_pys.push_back(it.py);
-            }
-            rebuildCandidates(ic);
-            state->assoc_pending = res.filter == "pending";
-            if (state->assoc_pending) armIdleTimer(1);
-        }
-    }
-}
-
-// A22 联想筛选两阶段（2026-12-06）：pending → 空闲续查（350/250ms 步进，
-// A9 重排同口径）；ready → 原窗替换为筛选序（任何按键已先关窗，窗开=
-// 未交互，替换不打扰）；off/判负 → 停。查的是「上一词」——两阶段之间
-// 上一词不变（变了窗就关了）。
-void LingxiEngine::assocRequery(InputContext *ic) {
-    auto *state = ic->propertyFor(&factory_);
-    auto res = client_.assocNext(state->assoc_prev_input, state->assoc_prev_text,
-                                 state->context);
-    if (!state->assoc_panel) return; // 窗已被交互关掉：结果作废
-    if (res.filter == "ready" && !res.items.empty()) {
-        state->assoc_pending = false;
-        state->assoc_cands.clear();
-        state->assoc_pys.clear();
-        for (auto &it : res.items) {
-            state->assoc_cands.push_back(lingxi::Candidate{it.text});
-            state->assoc_pys.push_back(it.py);
-        }
-        rebuildCandidates(ic);
-        return;
-    }
-    if (res.filter == "pending") {
-        armIdleTimer(2); // 继续追查
-        return;
-    }
-    state->assoc_pending = false;
 }
 
 void LingxiEngine::commitRawComposition(InputContext *ic) {
@@ -1035,9 +894,7 @@ void LingxiEngine::rebuildCandidates(InputContext *ic) {
     auto *state = ic->propertyFor(&factory_);
     auto &panel = ic->inputPanel();
     const bool punc = state->punc_panel;
-    const bool assoc = state->assoc_panel;
-    const auto &cands = punc ? state->punc_cands
-                             : (assoc ? state->assoc_cands : state->all_cands);
+    const auto &cands = punc ? state->punc_cands : state->all_cands;
     if (cands.empty()) {
         panel.setCandidateList(nullptr);
         ic->updateUserInterface(UserInterfaceComponent::InputPanel, true);
@@ -1050,7 +907,7 @@ void LingxiEngine::rebuildCandidates(InputContext *ic) {
     // 条数（设了 pageSize 后会停在 pageSize），用它当插入下标会在第二页起
     // 往页中间插、顺序错乱（实机踩过：PageDown 直接跳到末组且倒序）。
 
-    if (punc || assoc) {
+    if (punc) {
         // 标点面板: 单页，数字键 1-9（标点候选实测最多 6 个）。
         // labels 按候选总数生成，超出 9 个的补空标签——CommonCandidateList
         // 的 label(i) 对 labels 越界会抛异常，宁可不可点也不能越界。
@@ -1185,7 +1042,6 @@ void LingxiEngine::updatePanel(InputContext *ic) {
         if (state->buffer[0] == 'v') {
             auto items = client_.vmodeQuery(state->buffer);
             state->rerank = "off";
-            state->assoc_on = false;
             state->all_cands.clear();
             for (auto &t : items) {
                 state->all_cands.push_back(lingxi::Candidate{t});
@@ -1195,7 +1051,6 @@ void LingxiEngine::updatePanel(InputContext *ic) {
         // P0a: 携带会话上文（空则字段缺省，请求与旧版一致；A9 重排个性化用）
         auto result = client_.query(state->buffer, kQueryLimit, state->context);
         state->rerank = std::move(result.rerank);
-        state->assoc_on = result.assoc_tail; // A19 开关缓存（每次查询刷新）
         state->all_cands = std::move(result.cands);
         // §3.4: 首查必探一次健康（旧二进制/词典残缺当场通知）；此后只在
         // 候选连续为空时再探。恢复候选即复位，不重复打扰。
@@ -1239,10 +1094,6 @@ void LingxiEngine::armIdleTimer(int phase) {
                     if (!state->buffer.empty()) {
                         // 仍 pending 就继续追查（phase=2 会再排）；非 pending 自然停
                         refresh(ic, 2);
-                    } else if (state->assoc_panel && state->assoc_pending) {
-                        // A22 联想筛选续查（联想窗态 buffer 恒空，与逐键
-                        // 重排互斥——两态不同时在场）
-                        assocRequery(ic);
                     }
                 }
                 return true;
@@ -2197,46 +2048,6 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
             }
         }
     }
-    // A19 四轮（2026-12-06）联想窗删个人联想对（Shift+数字，A18 同款手感）：
-    // 删「上一词→该联想词」的个人邻接边（server 移内存边 + tombstone 落盘，
-    // 重启 seed 不再挖回）；词库成组词条目不在个人表 → 桌面通知提示。
-    // 放行口径同 A18：只在联想窗在场时拦截 Shift+1..3，其余场景原样给应用。
-    if (state->assoc_panel && !state->assoc_cands.empty() && !event.isRelease() &&
-        !(key.states() & KeyState::Repeat)) {
-        // Shift 判定同 A18 实机修（2026-12-16）：Key::normalize() 剥掉符号键
-        // 的 Shift 位，认移位后符号 keysym + origKey 原始位，不认状态位。
-        const Key &rawKey = event.origKey();
-        const bool rawShift = rawKey.states().test(KeyState::Shift) &&
-                              !rawKey.states().testAny(KeyStates(KeyState::Ctrl) | KeyState::Alt | KeyState::Super);
-        const bool noCmd = !key.states().testAny(KeyStates(KeyState::Ctrl) | KeyState::Alt | KeyState::Super);
-        // 联想窗最多 3 项：Shift+1..3 的符号键位映射回序号
-        KeySym dsym = sym;
-        switch (sym) {
-        case FcitxKey_exclam: dsym = FcitxKey_1; break;
-        case FcitxKey_at: dsym = FcitxKey_2; break;
-        case FcitxKey_numbersign: dsym = FcitxKey_3; break;
-        default: break;
-        }
-        const bool symbolShift = (dsym != sym) && noCmd;
-        if ((rawShift || symbolShift) && dsym >= FcitxKey_1 && dsym <= FcitxKey_3) {
-            int idx = static_cast<int>(dsym - FcitxKey_1);
-            if (idx < static_cast<int>(state->assoc_cands.size())) {
-                event.filterAndAccept();
-                const std::string text = state->assoc_cands[idx].text;
-                if (client_.assocRemove(state->assoc_prev_input,
-                                        state->assoc_prev_text, text)) {
-                    state->assoc_cands.erase(state->assoc_cands.begin() + idx);
-                    state->assoc_pys.erase(state->assoc_pys.begin() + idx);
-                    rebuildCandidates(ic); // 空了自然收窗
-                } else {
-                    client_.notify(
-                        "灵犀删词",
-                        "「" + text + "」来自词库搭配，不是个人联想记录，无法删除");
-                }
-                return;
-            }
-        }
-    }
     if (key.states().testAny(modifierCombo)) return;
     if (event.isRelease()) return;
 
@@ -2268,40 +2079,6 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
         }
         if (sym == FcitxKey_Return) return; // 放行回车
         // 字母/标点等：落到下方正常分支
-    }
-
-    // A19 句尾联想面板键位（buffer 恒空，组合上屏后出现）：数字 1-3 选词、
-    // 分号/空格选第一个并链式（空格对齐通用输入法「空格=选首位」肌肉记忆，
-    // 六轮 2026-12-06 主人拍板；真打词间空格先 Esc 收窗）；Esc 清窗吞键；
-    // 字母/标点/回车 = 清窗后继续走各自正常分支（字母进组合）。
-    // 超界数字吞键（同标点面板口径）。
-    if (state->assoc_panel && !state->assoc_cands.empty() && !event.isRelease()) {
-        KeySym asym = sym;
-        if (sym >= FcitxKey_KP_0 && sym <= FcitxKey_KP_9) {
-            asym = static_cast<KeySym>(FcitxKey_0 + static_cast<int>(sym - FcitxKey_KP_0));
-        }
-        if (asym >= FcitxKey_1 && asym <= FcitxKey_9) {
-            int idx = static_cast<int>(asym - FcitxKey_1);
-            if (idx < static_cast<int>(state->assoc_cands.size())) {
-                commitAssocWord(ic, static_cast<size_t>(idx));
-            } else {
-                closeAssocPanel(ic); // 超界数字 = 放弃联想
-            }
-            event.filterAndAccept();
-            return;
-        }
-        if (sym == FcitxKey_semicolon || sym == FcitxKey_space) {
-            commitAssocWord(ic, 0);
-            event.filterAndAccept();
-            return;
-        }
-        if (sym == FcitxKey_Escape) {
-            closeAssocPanel(ic);
-            event.filterAndAccept();
-            return;
-        }
-        // 空格/字母/标点等：清窗后落到下方正常分支
-        closeAssocPanel(ic);
     }
 
     switch (sym) {
@@ -2459,27 +2236,6 @@ void LingxiEngine::keyEvent(const InputMethodEntry &, KeyEvent &event) {
         return;
     }
 
-    // A19 二轮（2026-12-06）：组合态分号 = 上屏游标候选并进联想窗（搜狗
-    // 「分号」全程联想键语义：shengri+; → 生日上屏+联想窗出下一词，; 再按
-    // 链式续选）。首版只做了联想窗出现后的半段——组合态分号走标点路径
-    // 上屏「生日；」，主人实机测试撞上（12-06 反馈）。微软双拼分号承担
-    // ing（方案=微软）不入此分支；V 模式（v 词头）分号维持标点语义；
-    // 非组合态落到下方标点路径（全角；不变）。
-    if (sym == FcitxKey_semicolon && !sp_semicolon_enabled() &&
-        !state->buffer.empty() && state->buffer[0] != 'v') {
-        event.filterAndAccept();
-        if (auto list = ic->inputPanel().candidateList()) {
-            int idx = list->cursorIndex();
-            if (idx < 0) idx = 0;
-            if (idx >= list->size()) idx = 0; // 游标越界防御: 回页首（同空格）
-            if (idx < list->size()) {
-                list->candidate(idx).select(ic); // 空格同路径 → commit() 触发联想窗
-            }
-        } else {
-            commitRawComposition(ic); // 引擎不可用：原样上屏（同空格）
-        }
-        return;
-    }
     // R9 撇号分音节（xi'an）：组合态 `'` 入 buffer 作切分墙（server 侧落
     // 音节墙、词可跨墙），非组合态走下方标点配对路径不变。微软双拼的 ing
     // 在分号键（方案=微软时放行入组合，与 win ime_lingxi.py 同口径）。
@@ -2595,9 +2351,6 @@ void LingxiEngine::reset(const InputMethodEntry &, InputContextEvent &event) {
     state->ctrl_last_tap_ms = 0;
     state->punc_panel = false; // P3-A3: 失焦收起标点面板
     state->punc_cands.clear();
-    state->assoc_panel = false; // A19: 失焦收起联想窗
-    state->assoc_cands.clear();
-    state->assoc_pys.clear();
     state->all_cands.clear();
     refresh(event.inputContext(), 0); // 失焦/重置：取消空闲重查
 }

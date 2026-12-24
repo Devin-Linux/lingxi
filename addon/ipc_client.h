@@ -25,9 +25,6 @@ struct QueryResult {
     // ready 时候选第 2 位已由 server 放好 AI 选中词（server 响应带
     // comment="AI↑"，addon 不渲染——2026-11-29 展现与 win 对齐）
     std::string rerank;
-    // A19 句尾联想开关（2026-12-06）：server 每 query 下发 input.conf
-    // 「句尾联想 =」实时值；连接失败/旧服务器=false（缺省关）。
-    bool assoc_tail = false;
 };
 
 /// 语音输入 IPC 结果（2026-11）。state:
@@ -100,18 +97,6 @@ public:
     /// A18 候选窗置顶：learned 满次数热生效 + overrides 持久层写盘
     /// （server 重启后由词库加载接管）。失败返回 false。
     bool overrideBoost(const std::string &input, const std::string &text);
-
-    /// A19 句尾联想：已上屏词的下一个词（词库成组词+个人邻接对，server
-    /// 合并）。失败返回空 items（联想窗静默不出现——数据驱动，无词不出）。
-    /// A22: filter=off|pending|ready（LLM 筛选三态），context=会话上文。
-    lxjson::AssocNextResult assocNext(const std::string &input,
-                                      const std::string &text,
-                                      const std::string &context = "");
-
-    /// A19 四轮（2026-12-06）候选窗删个人联想对（Shift+数字）。返回 false =
-    /// 词库成组词条目（不在个人表）或请求失败——调用方提示。
-    bool assocRemove(const std::string &input, const std::string &prev,
-                     const std::string &next);
 
     /// A21 V 模式：v 开头的数字/日期/计算查询（纯规则，server vmode::resolve）。
     /// 失败返回空列表（前端原样上屏兜底）。

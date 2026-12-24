@@ -17,7 +17,7 @@
 use lingxi_core::engine::normalize;
 use lingxi_core::syllables::segment;
 use lingxi_core::Engine;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -37,129 +37,6 @@ pub const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 pub const DEFAULT_UNIT: f64 = 100_000.0;
 /// P3-B2: 衰减半衰期（天）。距最后更新每满 N 天 count 减半（向下取整，0 则删）。
 pub const DEFAULT_DECAY_DAYS: u64 = 30;
-
-// ===== A19 句尾联想：个人邻接对（2026-12-06）=====
-
-/// 邻接对总条目上限（全局；满了之后已有对的计数照常累加，新 pair 丢弃——
-/// 简化淘汰策略，够个人自用；数据源随 commits.log 轮转自然换血）。
-pub const ASSOC_MAX_PAIRS: usize = 20_000;
-/// 每个「上一词」保留的联想候选数（count 降序截断）。
-pub const ASSOC_PER_PREV: usize = 8;
-/// 参与查询的最低共现次数（隔夜边界等偶发相邻由它过滤）。
-pub const ASSOC_MIN_COUNT: u32 = 2;
-/// 播种扫描的 commits.log 尾部行数上限（新数据优先；当前 1 万行全量无压力）。
-const ASSOC_SEED_TAIL_LINES: usize = 20_000;
-
-/// 联想对黑名单 tombstone（A19 四轮，2026-12-06）：候选窗 Shift+数字 删
-/// 个人联想对后落盘，防止下次启动 seed 从 commits.log 重新挖回（log 是
-/// 审计流水不改写；拉黑的是「边」不是词）。行格式 prev_py\tprev_text\tnext_text。
-pub fn assoc_banned_path() -> PathBuf {
-    crate::paths::state_dir().join("lingxi").join("assoc_banned.tsv")
-}
-
-fn load_banned(path: &Path) -> HashSet<(String, String, String)> {
-    let mut out = HashSet::new();
-    if let Ok(text) = fs::read_to_string(path) {
-        for line in text.lines() {
-            let mut it = line.split('\t');
-            match (it.next(), it.next(), it.next()) {
-                (Some(a), Some(b), Some(c)) if !a.is_empty() && !b.is_empty() && !c.is_empty() => {
-                    out.insert((a.to_string(), b.to_string(), c.to_string()));
-                }
-                _ => {}
-            }
-        }
-    }
-    out
-}
-
-/// 个人邻接对表：(上一词连写拼音, 上一词) → [(下一词, 下一词连写拼音, 次数)]，
-/// 次数降序。数据双轨：Learner::observe 增量（进程内相邻学习 commit）+
-/// Learner::new 播种（commits.log 尾部相邻有效行对，正序）。中文输入场景
-/// 里 log 相邻两行即连续上屏，不加时间窗——跨会话边界的偶发相邻由
-/// ASSOC_MIN_COUNT 阈值过滤。
-#[derive(Default)]
-pub struct AssocPairs {
-    map: HashMap<(String, String), Vec<(String, String, u32)>>,
-    banned: HashSet<(String, String, String)>,
-    total: usize,
-}
-
-impl AssocPairs {
-    /// 记一对相邻上屏。prev/next 键口径均为 (canonical 连写, 词文本)；
-    /// 值按文档口径存 (词, 拼音, 次数)。**踩坑（2026-12-06 二轮）**：首版
-    /// 存成 (拼音, 词, 次数)，protocol 端按 (词, 拼音) 解——个人层候选
-    /// 整体字段的词/拼音颠倒，主人实机撞上（打完「打」出
-    /// "zuokantianwaiyunjuanyunshu"、打完「生日」出 "kuaile"）；E2E 没逮住
-    /// 是因为隔离环境无 count≥2 的个人对，全走成组词层（顺序正确）。
-    fn observe(&mut self, prev: &(String, String), next: &(String, String)) {
-        if prev == next {
-            return; // 同词连续上屏（如「谢谢」链选）不成对
-        }
-        // 非中文词不成对（防御）：A20 英文上屏行/历史坏行的 text 会被
-        // seed 原样带进表——不挡就成了联想窗里的裸拼音候选。
-        if !next.1.chars().any(is_cjk) {
-            return;
-        }
-        // 黑名单边不成对（候选窗删过的联想不再挖回）
-        if self
-            .banned
-            .contains(&(prev.0.clone(), prev.1.clone(), next.1.clone()))
-        {
-            return;
-        }
-        let v = self.map.entry(prev.clone()).or_default();
-        if let Some(e) = v.iter_mut().find(|(t, _, _)| t == &next.1) {
-            e.2 = e.2.saturating_add(1);
-        } else {
-            if self.total >= ASSOC_MAX_PAIRS {
-                return;
-            }
-            v.push((next.1.clone(), next.0.clone(), 1));
-            self.total += 1;
-        }
-        v.sort_by(|a, b| b.2.cmp(&a.2));
-        v.truncate(ASSOC_PER_PREV);
-    }
-
-    /// 查询联想候选（count ≥ 阈值，次数降序）。
-    fn query(&self, prev_py_joined: &str, prev_text: &str) -> Vec<(String, String, u32)> {
-        self.map
-            .get(&(prev_py_joined.to_string(), prev_text.to_string()))
-            .map(|v| {
-                v.iter()
-                    .filter(|(_, _, c)| *c >= ASSOC_MIN_COUNT)
-                    .take(ASSOC_PER_PREV)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    /// learn-clear 同步清空（log 行已 strip，内存表不再保留历史联想）。
-    /// 黑名单保留——删过的联想不因清学习而复活。
-    fn clear_all(&mut self) {
-        self.map.clear();
-        self.total = 0;
-    }
-
-    /// 删一条联想边（候选窗 Shift+数字，A19 四轮）：进黑名单 + 从内存表
-    /// 移除。返回是否确有此边（词库成组词条目不在个人表，返回 false 由
-    /// 前端提示「不可删」）。黑名单落盘由 Learner::assoc_remove 负责。
-    fn remove_edge(&mut self, prev: &(String, String), next_text: &str) -> bool {
-        self.banned
-            .insert((prev.0.clone(), prev.1.clone(), next_text.to_string()));
-        let Some(v) = self.map.get_mut(prev) else {
-            return false;
-        };
-        let Some(pos) = v.iter().position(|(t, _, _)| t == next_text) else {
-            return false;
-        };
-        v.remove(pos);
-        self.total = self.total.saturating_sub(1);
-        true
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -211,10 +88,6 @@ pub struct Learner {
     engine: Arc<Engine>,
     cfg: Config,
     counts: Mutex<Counts>,
-    /// A19 句尾联想的个人邻接对表（启动播种 + observe 增量）。
-    assoc: Mutex<AssocPairs>,
-    /// 进程内上一条学习 commit（canonical 连写, 词）——observe 增量成对用。
-    last_commit: Mutex<Option<(String, String)>>,
     /// 播种时学习文件读取失败（非缺失，如被占用/权限）。置位后拒绝一切
     /// 覆盖写：空内存态若照常写盘会把既有学习数据整个盖掉（2026-12-09
     /// 复核 P2 数据丢失路径）。内存学习照常生效，重启后再试。
@@ -229,11 +102,8 @@ impl Learner {
             engine,
             counts: Mutex::new(HashMap::new()),
             cfg,
-            assoc: Mutex::new(AssocPairs::default()),
-            last_commit: Mutex::new(None),
             read_broken: AtomicBool::new(false),
         };
-        l.seed_assoc(); // A19: 邻接对播种（learned 播种 seed() 在下方照旧）
         l.seed();
         l
     }
@@ -341,16 +211,6 @@ impl Learner {
                 eprintln!("lingxi-server: 学习文件写入失败（{err}）——内存学习仍有效");
             }
         }
-        // A19 邻接对增量：「进程内上一条学习 commit → 本条」。放在计数锁
-        // drop 之后（assoc/last_commit 独立锁，不嵌套）。clear 后 last_commit
-        // 同步作废（log 已清，旧链失效）。
-        {
-            let mut last = self.last_commit.lock().unwrap();
-            if let Some(prev) = last.clone() {
-                self.assoc.lock().unwrap().observe(&prev, &(norm.clone(), text.to_string()));
-            }
-            *last = Some((norm, text.to_string()));
-        }
         true
     }
 
@@ -368,66 +228,9 @@ impl Learner {
         if let Err(e) = strip_log_learn_lines(&self.cfg.log_path) {
             eprintln!("lingxi-server: 清理学习打点失败（{e}）");
         }
-        // A19: log 已清，邻接对与 last_commit 同步作废（内存表重建靠后续
-        // 打字增量；不保留清空前历史的联想）。
-        self.assoc.lock().unwrap().clear_all();
-        *self.last_commit.lock().unwrap() = None;
         n
     }
 
-    /// A19 句尾联想查询（个人邻接层）：count≥阈值、次数降序。
-    pub fn assoc_personal(&self, prev_py_joined: &str, prev_text: &str) -> Vec<(String, String, u32)> {
-        self.assoc.lock().unwrap().query(prev_py_joined, prev_text)
-    }
-
-    /// A19: 上屏词键归一（canonical 连写）→ 空格分音节串（assoc_after /
-    /// overrides 词条拼音格式）。归一或切分失败返回 None。
-    pub fn spaced_input(&self, input: &str) -> Option<String> {
-        py_column(&self.engine.canonical_input(input)?)
-    }
-
-    /// A19 四轮（2026-12-06）：候选窗删个人联想对（Shift+数字）——内存表
-    /// 移边 + tombstone 落盘（下次 seed 不再挖回）。词库成组词条目不在
-    /// 个人表（removed=false），前端据此提示「词库搭配不可删」。
-    pub fn assoc_remove(&self, prev_py_joined: &str, prev_text: &str, next_text: &str) -> bool {
-        let removed = {
-            let mut assoc = self.assoc.lock().unwrap();
-            assoc.remove_edge(&(prev_py_joined.to_string(), prev_text.to_string()), next_text)
-        };
-        if removed {
-            let p = assoc_banned_path();
-            if let Some(dir) = p.parent() {
-                let _ = fs::create_dir_all(dir);
-            }
-            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&p) {
-                let _ = writeln!(f, "{prev_py_joined}\t{prev_text}\t{next_text}");
-            }
-        }
-        removed
-    }
-
-    /// A19 播种：扫 commits.log 尾部相邻有效行对重建邻接表（Learner::new
-    /// 尾部调用）。归一失败的行跳过且不充当 prev（链在坏行处断开）。
-    fn seed_assoc(&self) {
-        let Ok(content) = fs::read_to_string(&self.cfg.log_path) else {
-            return;
-        };
-        let lines: Vec<&str> = content.lines().collect();
-        let start = lines.len().saturating_sub(ASSOC_SEED_TAIL_LINES);
-        let mut assoc = self.assoc.lock().unwrap();
-        assoc.banned = load_banned(&assoc_banned_path()); // 删过的边不再挖回
-        let mut prev: Option<(String, String)> = None;
-        for line in &lines[start..] {
-            let Some(ll) = parse_log_line(line) else { continue };
-            let Some(input) = ll.input else { continue };
-            let Some(norm) = self.engine.canonical_input(&input) else { continue };
-            let cur = (norm, ll.text);
-            if let Some(p) = &prev {
-                assoc.observe(p, &cur);
-            }
-            prev = Some(cur);
-        }
-    }
 
     /// A18 删词（在线路径，2026-12-06）：删除一条学习条目——内存计数 +
     /// 引擎覆盖层热生效（µs 级换指针）+ 学习文件写回。键口径与 observe
@@ -887,44 +690,6 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// A19 二轮踩坑钉子（2026-12-06）：邻接对值序 = (词, 拼音, 次数)——
-    /// 首版存反导致个人层候选词/拼音颠倒（实机出 "kuaile"/裸拼音串）；
-    /// 且非中文词不成对（A20 英文上屏行不得进联想表）。
-    #[test]
-    fn assoc_pairs_word_first_and_cjk_only() {
-        let mut p = AssocPairs::default();
-        let prev = ("shengri".to_string(), "生日".to_string());
-        let next = ("kuaile".to_string(), "快乐".to_string());
-        p.observe(&prev, &next);
-        p.observe(&prev, &next); // count=2 过阈值
-        p.observe(&prev, &("xiang".to_string(), "xiang".to_string())); // 裸拼音行
-        let items = p.query("shengri", "生日");
-        assert_eq!(items.len(), 1, "非中文词不得成对: {items:?}");
-        assert_eq!(items[0].0, "快乐", "值序首位=词");
-        assert_eq!(items[0].1, "kuaile", "值序次位=拼音");
-        assert_eq!(items[0].2, 2);
-    }
-
-    /// A19 四轮（2026-12-06）删边 + 黑名单：remove_edge 移除并拦后续
-    /// observe/seed 挖回（tombstone 文件 I/O 在 Learner::assoc_remove，
-    /// E2E 经 sock 覆盖）。
-    #[test]
-    fn assoc_pairs_remove_edge_bans_remining() {
-        let mut p = AssocPairs::default();
-        let prev = ("da".to_string(), "打".to_string());
-        let next = ("zuokantianwaiyunjuanyunshu".to_string(), "坐看天外云卷云舒".to_string());
-        p.observe(&prev, &next);
-        p.observe(&prev, &next); // count=2
-        assert!(p.query("da", "打").len() == 1);
-        assert!(p.remove_edge(&prev, "坐看天外云卷云舒"), "个人边应删掉");
-        assert!(p.query("da", "打").is_empty(), "删后不可再查到");
-        // 黑名单拦回：再 observe 同边（重启 seed 复挖场景）不得复活
-        p.observe(&prev, &next);
-        p.observe(&prev, &next);
-        assert!(p.query("da", "打").is_empty(), "黑名单边不得挖回");
-        // 非个人边（词库成组词场景）返回 false
-        assert!(!p.remove_edge(&prev, "快乐"));
-    }
 
     /// LINGXI_LEARNED_PATH / LINGXI_LOG_PATH 覆盖默认路径（ROADMAP §3.1
     /// 测试隔离）：设了用覆盖值，删了回默认；CLI 离线子命令同享此构造。

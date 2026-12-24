@@ -89,11 +89,6 @@ pub enum Request {
     /// （override_write_target()，双文件合并加载个人文件优先）。
     #[serde(rename = "override_boost")]
     OverrideBoost { input: String, text: String },
-    /// A19 四轮（2026-12-06）候选窗删个人联想对：Shift+数字 删「上一词→该词」
-    /// 邻接边（内存表移除 + tombstone 落盘防 seed 挖回）。词库成组词条目
-    /// 不在个人表 → removed=false（前端提示词库搭配不可删）。
-    #[serde(rename = "assoc_remove")]
-    AssocRemove { input: String, prev: String, next: String },
     /// 语音输入：开始/结束/轮询/取消。旧 addon 不会发这些 op。
     /// P4 第二批: voice_start 可带 mode="edit" + target（上一段上屏全文），
     /// 走语音编辑（按口述指令改写原文）；旧 addon 无字段 → 普通语音。
@@ -124,17 +119,6 @@ pub enum Request {
     /// 在分发前拦截、接管连接逐行推送事件；这里只是协议层兜底声明。
     #[serde(rename = "voice_watch")]
     VoiceWatch,
-    /// A19 句尾联想（2026-12-06）：已上屏词的下一个词。input=上屏时刻的
-    /// 组合态拼音（同 commit 口径），text=上屏词。返回 {items:[{text,py}]}。
-    #[serde(rename = "assoc_next")]
-    AssocNext {
-        input: String,
-        text: String,
-        /// A22（2026-12-06）：会话上文尾部 50 字（addon 附带；LLM 筛选 prompt
-        /// 用，缺省空=无上文）。旧 addon 不带此字段（serde default）。
-        #[serde(default)]
-        context: Option<String>,
-    },
     /// A21 V 模式（2026-12-06）：v 开头的数字/日期/时间/星期/算式快速输入
     /// （vrq→今天日期、v1984→中文数字、v3+4*2→计算）。input=组合 buffer
     /// 原文。纯本地规则（vmode::resolve），不走 engine beam。非法 V 串=
@@ -186,14 +170,6 @@ pub fn handle_with_voice(
             Ok(created) => json!({"ok": true, "boosted": true, "created": created}).to_string(),
             Err(e) => json!({"ok": false, "error": e}).to_string(),
         },
-        Request::AssocRemove { input, prev, next } => {
-            // input=上一词拼音（canonical 归一连写键），prev/next=词文本
-            let removed = match engine.canonical_input(&input) {
-                Some(prev_joined) => learner.assoc_remove(&prev_joined, &prev, &next),
-                None => false,
-            };
-            json!({"ok": true, "removed": removed}).to_string()
-        }
         Request::Commit { text, input, source } => {
             // 2026-11-05 主人定案：语音文本不落盘——音频即用即删，文字也只过
             // 内存，审计日志跳过。voice/voice-edit 直接识别；无 source 的空
@@ -413,107 +389,7 @@ pub fn handle_with_voice(
                 }
                 cands.extend(en);
             }
-            // A19 句尾联想开关标志：addon 缓存此键决定 commit 后是否查联想
-            // 词（input.conf「句尾联想 =」热重载即生效，无需独立配置链）。
-            json!({"ok": true, "candidates": cands, "rerank": rr,
-                   "assoc_tail": engine.input().assoc_tail})
-                .to_string()
-        }
-        Request::AssocNext { input, text, context } => {
-            // A19 降噪二（2026-12-07，主人拍板「单字不弹」）：上屏词字数
-            // 不足即不下发（items 空=addon 不弹窗）——打字流最高频 commit
-            // 是单字（的/了/是），其联想是纯频率噪声；只拦弹窗，个人对
-            // 挖掘/学习照常。conf「联想最短词长」缺省 2，写 1 = 全弹。
-            if text.chars().count() < engine.input().assoc_min_popup_len as usize {
-                return json!({"ok": true, "items": [], "filter": "off"}).to_string();
-            }
-            // A19 句尾联想（2026-12-06）：已上屏词的下一个词。两层合并成池，
-            // 个人邻接对在前（主人常打的搭配优先，搜狗个人化同款精神），
-            // 词库成组词补位；池上限 8（A22 筛选池），响应取前 3。
-            let mut pool: Vec<serde_json::Value> = Vec::new();
-            let prev_joined = engine.canonical_input(&input);
-            // A19 降噪三（2026-12-07 主人实机「生日→快乐→的」「候选框→词」）：
-            // 「单字不弹」延伸到候选侧——单字接续（词典成组词剩字「的」、
-            // 前缀兄弟延伸剩字「词」）是纯噪声，候选文本同口径过
-            // 「联想最短词长」门槛；个人对挖掘/删除照常（数据不受影响）。
-            let min_cand = engine.input().assoc_min_popup_len as usize;
-            if let Some(pj) = &prev_joined {
-                for (t, p, _c) in learner.assoc_personal(pj, &text) {
-                    if t.chars().count() < min_cand {
-                        continue;
-                    }
-                    pool.push(json!({"text": t, "py": p}));
-                }
-            }
-            // A19 十一轮（2026-12-07 主人拍板，Linux 六轮记档备选杠杆落地）：
-            // 「仅个人搭配才弹」——词库成组词层不再独立触发联想窗，个人邻接对
-            // （count≥2 挖掘）为空即不下发（items 空=addon 不弹窗）。词典剩字/
-            // 前缀兄弟延伸类纯词库噪声整类消失；个人触发时词库层仍补位
-            // （个人在前，候选收单字/源头跳过等门槛照过）。
-            if pool.is_empty() {
-                return json!({"ok": true, "items": [], "filter": "off"}).to_string();
-            }
-            // 词库成组词层过降噪门槛（A19 2026-12-07 conf「联想词库门槛」
-            // 缺省 5 万；个人邻接对层不过门槛，恒在前）。源头=刚上屏词的
-            // 条目跳过（A17 前缀选中 × A19 互斥，2026-12-07 主人实机：
-            // xiankan 选中整句上屏后会把「庭前花开花落」当下一词发回）。
-            if let Some(spaced) = learner.spaced_input(&input) {
-                for (src, t, p, _s) in engine.assoc_after(
-                    &spaced,
-                    8,
-                    engine.input().assoc_dict_min_weight,
-                ) {
-                    if src == text
-                        || t.chars().count() < min_cand
-                        || pool.iter().any(|x| x["text"] == t)
-                    {
-                        continue;
-                    }
-                    pool.push(json!({"text": t, "py": p}));
-                }
-            }
-            pool.truncate(8);
-            // A22 LLM 筛选臂（2026-12-06，input.conf「联想筛选」缺省关）：
-            // :8080 在线时按会话上文从池里挑 3 个最衔接的（只挑不生成）。
-            // off/pending → 数据序前 3（pending 由 addon 空闲续查）；
-            // ready → 按筛选序重排前 3。
-            let ctx = context.unwrap_or_default();
-            let texts: Vec<&str> =
-                pool.iter().map(|x| x["text"].as_str().unwrap_or("")).collect();
-            let (filter, order) = if engine.input().assoc_llm_filter {
-                let prev_key =
-                    format!("{}#{}", prev_joined.as_deref().unwrap_or(""), text);
-                local.on_assoc_filter(&prev_key, &text, &ctx, &texts)
-            } else {
-                (crate::local_llm::Status::Off, None)
-            };
-            let items: Vec<serde_json::Value> = match (&filter, order) {
-                (crate::local_llm::Status::Ready, Some(ord)) => {
-                    let mut out: Vec<serde_json::Value> = Vec::new();
-                    for w in &ord {
-                        if let Some(x) = pool.iter().find(|x| x["text"] == json!(w)) {
-                            out.push(x.clone());
-                        }
-                    }
-                    for x in &pool {
-                        if out.len() >= 3 {
-                            break;
-                        }
-                        if !out.iter().any(|o| o["text"] == x["text"]) {
-                            out.push(x.clone());
-                        }
-                    }
-                    out.truncate(3);
-                    out
-                }
-                _ => pool.into_iter().take(3).collect(),
-            };
-            let filter = match filter {
-                crate::local_llm::Status::Ready => "ready",
-                crate::local_llm::Status::Pending => "pending",
-                crate::local_llm::Status::Off => "off",
-            };
-            json!({"ok": true, "items": items, "filter": filter}).to_string()
+            json!({"ok": true, "candidates": cands, "rerank": rr}).to_string()
         }
         Request::VmodeQuery { input } => {
             let items = crate::vmode::resolve(&input);
@@ -531,159 +407,6 @@ mod tests {
     fn handle(line: &str, engine: &Engine, learner: &Learner) -> String {
         let off_local = LocalLlm::new(LocalConfig::disabled());
         handle_with_voice(line, engine, learner, &off_local, None)
-    }
-
-    /// A19: assoc_next 两层合并——词库成组词可达；query 响应带 assoc_tail
-    /// 开关标志（缺省关）。
-    #[test]
-    fn assoc_next_shape_and_query_carries_flag() {
-        // 夹具词库无成组词（生日快乐在真实词库，core 单测已覆盖该路径）——
-        // 此处断言协议形状：ok+items 数组 + query 响应带 assoc_tail 标志。
-        let e = engine_arc();
-        let learner = test_learner(&e);
-        let r = handle(
-            r#"{"op":"assoc_next","input":"shengri","text":"生日"}"#,
-            &e, &learner,
-        );
-        assert!(r.contains("\"ok\":true") && r.contains("\"items\":[") || r.contains("items"), "{r}");
-        let q = handle(r#"{"op":"query","input":"shijian","limit":5}"#, &e, &learner);
-        assert!(
-            q.contains("\"assoc_tail\":false"),
-            "query 响应应带 assoc_tail 标志（缺省关）: {q}"
-        );
-        // A19 四轮: assoc_remove 形状（空表 removed=false，ok 恒真）
-        let r = handle(
-            r#"{"op":"assoc_remove","input":"da","prev":"打","next":"坐看天外云卷云舒"}"#,
-            &e, &learner,
-        );
-        assert!(r.contains("\"ok\":true") && r.contains("\"removed\":false"), "{r}");
-    }
-
-    /// A19 降噪二（2026-12-07 主人拍板「单字不弹」）：单字上屏拒发
-    /// （items 空=addon 不弹窗），挖掘数据不受影响（assoc_remove 仍认得边）。
-    #[test]
-    fn assoc_next_gates_single_char_popup() {
-        let e = engine_arc();
-        let learner = test_learner(&e);
-        // 造个人对：打→坐看天外云卷云舒（主人实机脏对原型，单字 prev），
-        // 相邻两轮 count=2 过收录线
-        for (inp, txt) in [
-            ("da", "打"), ("zuokantianwaiyunjuanyunshu", "坐看天外云卷云舒"),
-            ("da", "打"), ("zuokantianwaiyunjuanyunshu", "坐看天外云卷云舒"),
-        ] {
-            handle(
-                &format!(r#"{{"op":"commit","text":"{txt}","input":"{inp}"}}"#),
-                &e, &learner,
-            );
-        }
-        let r = handle(
-            r#"{"op":"assoc_next","input":"da","text":"打"}"#,
-            &e, &learner,
-        );
-        assert!(
-            r.contains("\"items\":[]") && r.contains("\"filter\":\"off\""),
-            "单字上屏应拒发（联想最短词长缺省 2）: {r}"
-        );
-        // 只拦弹窗不拦数据：assoc_remove 仍认得这条边（removed=true）
-        let r = handle(
-            r#"{"op":"assoc_remove","input":"da","prev":"打","next":"坐看天外云卷云舒"}"#,
-            &e, &learner,
-        );
-        assert!(r.contains("\"removed\":true"), "单字对数据应照常在表: {r}");
-    }
-
-    /// A19 降噪三（2026-12-07 主人实机「生日→快乐→的」「候选框→词」）：
-    /// 「单字不弹」延伸到候选侧——联想候选文本同过「联想最短词长」门槛，
-    /// 单字接续（词典剩字「的」/ 前缀兄弟延伸剩字「词」）不再下发；
-    /// 个人对挖掘/删除照常（数据面不受影响）。
-    #[test]
-    fn assoc_next_drops_single_char_candidates() {
-        let e = engine_arc();
-        let learner = test_learner(&e);
-        // 造个人对：快乐→的 ×2（词典层「快乐的」剩「的」同形噪声）
-        for _ in 0..2 {
-            handle(r#"{"op":"commit","text":"快乐","input":"kuaile"}"#, &e, &learner);
-            handle(r#"{"op":"commit","text":"的","input":"de"}"#, &e, &learner);
-        }
-        let r = handle(
-            r#"{"op":"assoc_next","input":"kuaile","text":"快乐"}"#,
-            &e, &learner,
-        );
-        assert!(
-            r.contains("\"items\":[]") && r.contains("\"filter\":\"off\""),
-            "单字候选（的）应被拦（联想最短词长缺省 2）: {r}"
-        );
-        // 只拦候选不拦数据：assoc_remove 仍认得这条边（removed=true）
-        let r = handle(
-            r#"{"op":"assoc_remove","input":"kuaile","prev":"快乐","next":"的"}"#,
-            &e, &learner,
-        );
-        assert!(r.contains("\"removed\":true"), "单字候选对数据应照常在表: {r}");
-    }
-
-    /// A17 前缀选中 × A19 互斥（2026-12-07 主人实机「滞后」bug）：学习层
-    /// 整句挂在全拼音键（Linux 同步来的），只打前缀选中上屏后，assoc_next
-    /// 拿已打前缀查成组词会把刚上屏词自己拆出剩余部分发回（闲看庭前花开
-    /// 花落→庭前花开花落）——源头=刚上屏词的条目必须跳过。
-    /// （十一轮起词库层不独立弹窗，先种个人对把闸打开，互斥断言才走得到
-    /// 词库层。）
-    #[test]
-    fn assoc_next_skips_self_remainder_after_prefix_commit() {
-        let e = engine_arc();
-        let learner = test_learner(&e);
-        // 学习层造整句词条（全拼音键，与真实学习数据同形态）
-        handle(
-            r#"{"op":"commit","text":"闲看庭前花开花落","input":"xiankantingqianhuakaihualuo"}"#,
-            &e, &learner,
-        );
-        // 种个人对开弹窗闸：句子按**前缀输入**提交（=实机 bug 场景，键落在
-        // canonical(xiankan)），后邻快乐 ×2 过线
-        for _ in 0..2 {
-            handle(
-                r#"{"op":"commit","text":"闲看庭前花开花落","input":"xiankan"}"#,
-                &e, &learner,
-            );
-            handle(r#"{"op":"commit","text":"快乐","input":"kuaile"}"#, &e, &learner);
-        }
-        let r = handle(
-            r#"{"op":"assoc_next","input":"xiankan","text":"闲看庭前花开花落"}"#,
-            &e, &learner,
-        );
-        assert!(
-            r.contains("\"ok\":true") && !r.contains("庭前花开花落"),
-            "刚上屏词的剩余部分不得作为联想发回: {r}"
-        );
-        assert!(r.contains("快乐"), "个人对触发后应正常下发: {r}");
-    }
-
-    /// A19 十一轮（2026-12-07 主人拍板「仅个人搭配才弹」，Linux 六轮记档
-    /// 备选杠杆落地）：词库成组词层不再独立触发联想窗——个人邻接对为空
-    /// （含 count 不过线）即不下发，词库强搭配在场也静默；个人对过线后才
-    /// 弹、词库层补位。
-    #[test]
-    fn assoc_next_requires_personal_pair() {
-        let e = Arc::new(local_engine());
-        let learner = test_learner(&e);
-        // 无个人对：词库扩展（你好→你好呀）在场也不弹
-        handle(r#"{"op":"commit","text":"你好","input":"nihao"}"#, &e, &learner);
-        let r = handle(
-            r#"{"op":"assoc_next","input":"nihao","text":"你好"}"#,
-            &e, &learner,
-        );
-        assert!(
-            r.contains("\"items\":[]"),
-            "无个人对时词库层不得独立弹窗: {r}"
-        );
-        // 个人对过线（你好→你好呀 ×2）：弹，且个人词条目在前
-        for _ in 0..2 {
-            handle(r#"{"op":"commit","text":"你好","input":"nihao"}"#, &e, &learner);
-            handle(r#"{"op":"commit","text":"你好呀","input":"nihaoya"}"#, &e, &learner);
-        }
-        let r = handle(
-            r#"{"op":"assoc_next","input":"nihao","text":"你好"}"#,
-            &e, &learner,
-        );
-        assert!(r.contains("你好呀"), "个人对过线后应弹: {r}");
     }
 
     /// A15 补强（2026-12-07 主人拍板「暖水平不该出现」）：词库整串真词命中

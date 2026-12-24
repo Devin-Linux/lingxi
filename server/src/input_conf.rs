@@ -99,21 +99,6 @@ pub fn parse(text: &str) -> (InputCfg, Vec<String>) {
                     }
                 };
             }
-            // A19 句尾联想（2026-12-06，缺省关）：上屏后候选窗出下一个词
-            // （词库成组词+个人邻接对，数据驱动；分号/数字续选链式）。
-            // addon 经 query 响应 assoc_tail 标志感知，热重载即生效。
-            "句尾联想" | "assoc_tail" => {
-                cfg.assoc_tail = match value.to_lowercase().as_str() {
-                    "" | "0" | "false" | "off" | "关" => false,
-                    "1" | "true" | "on" | "开" => true,
-                    other => {
-                        warnings.push(format!(
-                            "句尾联想不认识: {other}（可选 1/0，缺省 0）"
-                        ));
-                        false
-                    }
-                };
-            }
             // A23 语音整理深度（缺省 自动）：短口语轻整理（现行为）、长口述
             // 深整理（去叹词+正式书面+条理化，sanitize 长度守门防丢内容）。
             "语音整理深度" | "voice_organize_depth" => match OrganizeDepth::parse(value) {
@@ -127,38 +112,6 @@ pub fn parse(text: &str) -> (InputCfg, Vec<String>) {
                 Ok(n) if n > 0 => cfg.voice_deep_min_chars = n,
                 _ => warnings.push(format!(
                     "语音深整阈值不认识: {value}（正整数，缺省 40）"
-                )),
-            },
-            // A22 联想 LLM 筛选（2026-12-06，缺省关）：assoc_next 池扩 8 条，
-            // :8080 在线时 LLM 按上文挑 3 个（只挑不生成，A9 同款纪律）；
-            // 响应 filter 字段 pending/ready，addon 两阶段替换。
-            "联想筛选" | "assoc_llm_filter" => {
-                cfg.assoc_llm_filter = match value.to_lowercase().as_str() {
-                    "" | "0" | "false" | "off" | "关" => false,
-                    "1" | "true" | "on" | "开" => true,
-                    other => {
-                        warnings.push(format!(
-                            "联想筛选不认识: {other}（可选 1/0，缺省 0）"
-                        ));
-                        false
-                    }
-                };
-            }
-            // A19 降噪门槛（2026-12-07，主人实机拍板「联想过于活跃」）：
-            // 句尾联想词库成组词参与门槛，缺省 5 万只留强搭配；个人邻接对/
-            // 学习词条不受影响；A17 中途联想恒 1 万不变。
-            "联想词库门槛" | "assoc_dict_min_weight" => match value.parse::<f64>() {
-                Ok(w) if w > 0.0 => cfg.assoc_dict_min_weight = w,
-                _ => warnings.push(format!(
-                    "联想词库门槛不认识: {value}（正数，缺省 50000）"
-                )),
-            },
-            // A19 降噪二（2026-12-07，主人拍板「单字不弹」）：上屏词字数
-            // 门槛，只拦弹窗下发，挖掘/学习照常。
-            "联想最短词长" | "assoc_min_popup_len" => match value.parse::<u32>() {
-                Ok(n) if n >= 1 => cfg.assoc_min_popup_len = n,
-                _ => warnings.push(format!(
-                    "联想最短词长不认识: {value}（≥1 的整数，缺省 2）"
                 )),
             },
             // 2026-12-22 两端对齐：静音自动停档位（缺省 2000=win 同款；
@@ -453,39 +406,6 @@ mod tests {
         assert_eq!(w.len(), 2);
     }
 
-    #[test]
-    fn parses_assoc_dict_min_weight() {
-        // A19 降噪：缺省 5 万档；正数可调（1 万=常弹口径）；坏值告警不致命
-        let (cfg, w) = parse("");
-        assert_eq!(cfg.assoc_dict_min_weight, 50_000.0);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("联想词库门槛 = 10000\n");
-        assert_eq!(cfg.assoc_dict_min_weight, 10_000.0);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("assoc_dict_min_weight = 80000\n");
-        assert_eq!(cfg.assoc_dict_min_weight, 80_000.0);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("联想词库门槛 = 万\n");
-        assert_eq!(cfg.assoc_dict_min_weight, 50_000.0);
-        assert_eq!(w.len(), 1);
-    }
-
-    #[test]
-    fn parses_assoc_min_popup_len() {
-        // A19 降噪二：缺省 2（单字不弹）；=1 恢复全弹；坏值告警不致命
-        let (cfg, w) = parse("");
-        assert_eq!(cfg.assoc_min_popup_len, 2);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("联想最短词长 = 3\n");
-        assert_eq!(cfg.assoc_min_popup_len, 3);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("assoc_min_popup_len = 1\n");
-        assert_eq!(cfg.assoc_min_popup_len, 1);
-        assert_eq!(w.len(), 0);
-        let (cfg, w) = parse("联想最短词长 = 两\n");
-        assert_eq!(cfg.assoc_min_popup_len, 2);
-        assert_eq!(w.len(), 1);
-    }
 
     #[test]
     fn parses_voice_alignment_keys() {

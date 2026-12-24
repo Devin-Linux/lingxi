@@ -458,18 +458,10 @@ INPUT_KEY_SPECS: dict[str, dict] = {
                "comment": "# 模糊音：逗号分组 zh-z,ch-c,sh-s,n-l,l-r,f-h,an-ang,en-eng,in-ing,ian-iang,uan-uang；all/全部=全开；缺省=关"},
     "语音多行提交": {"aliases": ("voice_multiline",),
                    "comment": "# 语音多行提交：缺省开=保留分行逐段提交；0=压平单行"},
-    "句尾联想": {"aliases": ("assoc_tail",),
-               "comment": "# 句尾联想：上屏后候选窗出下一个词（分号/空格续选）；缺省 0=关，1=开"},
-    "联想筛选": {"aliases": ("assoc_llm_filter",),
-               "comment": "# 联想筛选：:8080 在线时 LLM 按上文挑 3 个（只挑不生成）；缺省 0"},
     "语音整理深度": {"aliases": ("voice_organize_depth",),
                    "comment": "# 语音整理深度：自动(缺省)/轻/深"},
     "语音深整阈值": {"aliases": ("voice_deep_min_chars",),
                    "comment": "# 语音深整阈值：自动档转写 ≥ 此字数走深整理（缺省 40）"},
-    "联想词库门槛": {"aliases": ("assoc_dict_min_weight",),
-                   "comment": "# 联想词库门槛：词条权重低于此值不进联想池（缺省 50000）"},
-    "联想最短词长": {"aliases": ("assoc_min_popup_len",),
-                   "comment": "# 联想最短词长：上屏词字数低于此值不弹联想窗（缺省 2，1=全弹）"},
     "语音静音停毫秒": {"aliases": ("voice_silence_stop_ms",),
                      "comment": "# 语音静音停毫秒：说话后连续静音达此时长自动结束录音（0=关，缺省 2000）"},
     "语音编辑窗": {"aliases": ("voice_editor",),
@@ -483,9 +475,8 @@ INPUT_KEY_SPECS: dict[str, dict] = {
 }
 
 INPUT_DEFAULTS = {
-    "scheme": "全拼", "fuzzy": "", "voice_multiline": True, "assoc_tail": False,
-    "assoc_llm_filter": False, "voice_organize_depth": "自动", "voice_deep_min_chars": 40,
-    "assoc_dict_min_weight": 50000.0, "assoc_min_popup_len": 2,
+    "scheme": "全拼", "fuzzy": "", "voice_multiline": True,
+    "voice_organize_depth": "自动", "voice_deep_min_chars": 40,
     "voice_silence_stop_ms": 2000, "voice_editor": False, "voice_local_asr": True,
     "voice_double_tap_ms": 500, "voice_local_asr_url": "",
 }
@@ -532,10 +523,6 @@ def read_input_conf(paths: Paths) -> dict:
             cfg["fuzzy"] = val
         elif key in ("语音多行提交", "voice_multiline"):
             cfg["voice_multiline"] = _conf_bool(val, True, default=True)
-        elif key in ("句尾联想", "assoc_tail"):
-            cfg["assoc_tail"] = _conf_bool(val, False, default=False)
-        elif key in ("联想筛选", "assoc_llm_filter"):
-            cfg["assoc_llm_filter"] = _conf_bool(val, False, default=False)
         elif key in ("语音整理深度", "voice_organize_depth"):
             cfg["voice_organize_depth"] = {
                 "": "自动", "auto": "自动", "自动": "自动",
@@ -545,18 +532,6 @@ def read_input_conf(paths: Paths) -> dict:
             try:
                 n = int(val)
                 cfg["voice_deep_min_chars"] = n if n > 0 else 40
-            except ValueError:
-                pass
-        elif key in ("联想词库门槛", "assoc_dict_min_weight"):
-            try:
-                w = float(val)
-                cfg["assoc_dict_min_weight"] = w if w > 0 else 50000.0
-            except ValueError:
-                pass
-        elif key in ("联想最短词长", "assoc_min_popup_len"):
-            try:
-                n = int(val)
-                cfg["assoc_min_popup_len"] = n if n >= 1 else 2
             except ValueError:
                 pass
         elif key in ("语音静音停毫秒", "voice_silence_stop_ms"):
@@ -1010,8 +985,7 @@ def dry_run_report(paths: Paths, env: Optional[dict[str, str]] = None) -> str:
     fz_all, fz_set = fuzzy_parse(ic["fuzzy"])
     fz = "全开" if fz_all else ("、".join(sorted(fz_set)) if fz_set else "关")
     out.append("== input.conf 当前值 ==")
-    out.append(f"  方案={ic['scheme']}  模糊音={fz}  句尾联想={'开' if ic['assoc_tail'] else '关'}"
-               f"  联想筛选={'开' if ic['assoc_llm_filter'] else '关'}")
+    out.append(f"  方案={ic['scheme']}  模糊音={fz}")
     out.append(f"  语音整理深度={ic['voice_organize_depth']}(阈值{ic['voice_deep_min_chars']})"
                f"  静音停={ic['voice_silence_stop_ms']}ms  多行提交={'开' if ic['voice_multiline'] else '关'}")
     out.append(f"  语音编辑窗={'开(确认制)' if ic['voice_editor'] else '关(直投,缺省)'}"

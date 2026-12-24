@@ -281,9 +281,6 @@ bool parse_query(const std::string &resp, QueryResponse &out) {
         } else if (key == "rerank") {
             // A9 本地逐键级重排字段；值域 off|pending|ready，其他值按空（off）处理
             if (!parse_string(resp, i, rerank)) return false;
-        } else if (key == "assoc_tail") {
-            // A19 句尾联想开关（缺省 false = 关/旧服务器）
-            if (!parse_bool(resp, i, out.assoc_tail)) return false;
         } else if (!skip_value(resp, i)) {
             // enhance/ghost/ghost_long 已随 2026-11-28 续写撤除（FEATURES §4
             // A14）；旧 server 的残留字段走 skip_value 未知键路径。
@@ -373,27 +370,6 @@ std::string make_override_boost(const std::string &input, const std::string &tex
            "\",\"text\":\"" + escape(text) + "\"}";
 }
 
-// A19 句尾联想：{"op":"assoc_next","input":"…","text":"…"}；A22 起可带
-// context（会话上文，LLM 筛选 prompt 用；空=不带字段，旧 server 语义不变）
-std::string make_assoc_next(const std::string &input, const std::string &text,
-                            const std::string &context) {
-    std::string out = "{\"op\":\"assoc_next\",\"input\":\"" + escape(input) +
-                      "\",\"text\":\"" + escape(text) + "\"";
-    if (!context.empty()) {
-        out += ",\"context\":\"" + escape(context) + "\"";
-    }
-    return out + "}";
-}
-
-// A19 四轮（2026-12-06）候选窗删个人联想对：{"op":"assoc_remove","input":
-// 上一词拼音,"prev":"上一词","next":"要删的联想词"} → {"ok":true,"removed":bool}
-std::string make_assoc_remove(const std::string &input, const std::string &prev,
-                              const std::string &next) {
-    return "{\"op\":\"assoc_remove\",\"input\":\"" + escape(input) +
-           "\",\"prev\":\"" + escape(prev) +
-           "\",\"next\":\"" + escape(next) + "\"}";
-}
-
 // A21 V 模式：{"op":"vmode_query","input":"…"}
 std::string make_vmode(const std::string &input) {
     return "{\"op\":\"vmode_query\",\"input\":\"" + escape(input) + "\"}";
@@ -446,74 +422,6 @@ bool parse_vmode(const std::string &resp, std::vector<std::string> &out) {
     return hasOk;
 }
 
-bool parse_assoc_next(const std::string &resp, AssocNextResult &out) {
-    out.items.clear();
-    out.filter.clear();
-    size_t i = 0;
-    skip_ws(resp, i);
-    if (i >= resp.size() || resp[i] != '{') return false;
-    i++;
-    bool hasOk = false;
-    skip_ws(resp, i);
-    for (;;) {
-        skip_ws(resp, i);
-        std::string key;
-        if (!parse_string(resp, i, key)) return false;
-        skip_ws(resp, i);
-        if (i >= resp.size() || resp[i++] != ':') return false;
-        if (key == "ok") {
-            if (!parse_bool(resp, i, hasOk)) return false;
-        } else if (key == "items") {
-            skip_ws(resp, i);
-            if (i >= resp.size() || resp[i] != '[') return false;
-            i++;
-            skip_ws(resp, i);
-            if (i < resp.size() && resp[i] == ']') {
-                i++;
-            } else {
-                for (;;) {
-                    AssocItem it;
-                    skip_ws(resp, i);
-                    if (i >= resp.size() || resp[i] != '{') return false;
-                    i++;
-                    skip_ws(resp, i);
-                    for (;;) {
-                        std::string k;
-                        if (!parse_string(resp, i, k)) return false;
-                        skip_ws(resp, i);
-                        if (i >= resp.size() || resp[i++] != ':') return false;
-                        if (k == "text") {
-                            if (!parse_string(resp, i, it.text)) return false;
-                        } else if (k == "py") {
-                            if (!parse_string(resp, i, it.py)) return false;
-                        } else if (!skip_value(resp, i)) {
-                            return false;
-                        }
-                        skip_ws(resp, i);
-                        if (i < resp.size() && resp[i] == ',') { i++; continue; }
-                        if (i < resp.size() && resp[i] == '}') { i++; break; }
-                        return false;
-                    }
-                    out.items.push_back(std::move(it));
-                    skip_ws(resp, i);
-                    if (i < resp.size() && resp[i] == ',') { i++; continue; }
-                    if (i < resp.size() && resp[i] == ']') { i++; break; }
-                    return false;
-                }
-            }
-        } else if (key == "filter") {
-            if (!parse_string(resp, i, out.filter)) return false;
-        } else if (!skip_value(resp, i)) {
-            return false;
-        }
-        skip_ws(resp, i);
-        if (i >= resp.size()) return false;
-        if (resp[i] == ',') { i++; continue; }
-        if (resp[i] == '}') { i++; break; }
-        return false;
-    }
-    return hasOk;
-}
 
 std::string make_health() { return "{\"op\":\"health\"}"; }
 

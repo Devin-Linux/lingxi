@@ -147,32 +147,18 @@ struct RerankJob {
     candidates: Vec<String>,
 }
 
-/// A22 联想筛选任务（2026-12-06）：从 assoc_next 合并池（≤8 词库/个人候选）
-/// 里按会话上文挑 3 个。**只挑不生成**（A9 同款纪律：输出必须 ⊆ 候选），
-/// 词库出词、模型只排序——生成式不进按键路径的红线不破。
-struct AssocJob {
-    key: String,
-    /// 刚上屏的词（prompt 的「刚输入」段）
-    prev_text: String,
-    context: String,
-    /// 合并池候选词文本（数据序，≤ 8）
-    candidates: Vec<String>,
-}
 
-/// 工作槽任务二态：逐键重排 / 联想筛选（同一 worker 线程串行消化，
-/// latest-wins 顶槽语义共用）。
+
+/// 工作槽任务：逐键重排（同一 worker 线程串行消化，latest-wins 顶槽）。
+/// 〔联想筛选臂已随 2026-12-24 句尾联想撤除轮退场，A32〕
 enum Job {
     Rerank(RerankJob),
-    Assoc(AssocJob),
 }
 
 struct State {
     /// 重排缓存: 键 → Some(选中词文本) / None 判负（同输入不再打模型）
     rerank_cache: HashMap<String, Option<String>>,
     rerank_inflight: HashSet<String>,
-    /// A22 联想筛选缓存: 键 → Some(有序词表) / None 判负
-    assoc_cache: HashMap<String, Option<Vec<String>>>,
-    assoc_inflight: HashSet<String>,
     /// 连续失败计数（成功清零）
     fails: u32,
     /// 熔断截止时刻（Some 期间只出一行日志、只给 Off）
@@ -200,12 +186,6 @@ impl State {
         self.rerank_cache.insert(key, pick);
     }
 
-    fn insert_assoc(&mut self, key: String, order: Option<Vec<String>>) {
-        if self.assoc_cache.len() >= CACHE_CAP {
-            self.assoc_cache.clear();
-        }
-        self.assoc_cache.insert(key, order);
-    }
 }
 
 struct Slot {
@@ -244,8 +224,6 @@ impl LocalLlm {
             state: Mutex::new(State {
                 rerank_cache: HashMap::new(),
                 rerank_inflight: HashSet::new(),
-                assoc_cache: HashMap::new(),
-                assoc_inflight: HashSet::new(),
                 fails: 0,
                 open_until: None,
             }),
@@ -319,46 +297,6 @@ impl LocalLlm {
         (Status::Pending, None)
     }
 
-    /// A22 联想筛选（2026-12-06）：assoc_next 合并池（≤8）按上文挑 3。
-    /// 缓存键含上文哈希（同词不同上下文给不同序——本功能价值点）；判负
-    /// 缓存 None。返回 (状态, 有序词表)：Ready 由 protocol 按序重排池。
-    pub fn on_assoc_filter(
-        &self,
-        prev_py_joined: &str,
-        prev_text: &str,
-        context: &str,
-        candidates: &[&str],
-    ) -> (Status, Option<Vec<String>>) {
-        let cfg = &self.shared.cfg;
-        if cfg.disabled || candidates.len() < 3 {
-            return (Status::Off, None); // 候选不足 3 条无筛选价值
-        }
-        let context = context.trim();
-        let key = format!("a:{prev_py_joined}#{prev_text}#{:016x}", fnv1a64(context));
-        let mut st = self.shared.state.lock().unwrap();
-        if !st.allow() {
-            return (Status::Off, None);
-        }
-        if let Some(order) = st.assoc_cache.get(&key) {
-            return match order {
-                Some(v) => (Status::Ready, Some(v.clone())),
-                None => (Status::Off, None), // 判负
-            };
-        }
-        if st.assoc_inflight.contains(&key) {
-            return (Status::Pending, None);
-        }
-        st.assoc_inflight.insert(key.clone());
-        drop(st);
-        let job = AssocJob {
-            key,
-            prev_text: prev_text.to_string(),
-            context: context.to_string(),
-            candidates: candidates.iter().take(8).map(|s| (*s).to_string()).collect(),
-        };
-        self.enqueue(Job::Assoc(job));
-        (Status::Pending, None)
-    }
 
     /// 入队（latest-wins：新任务顶掉旧任务，旧任务解除在途标记）。
     fn enqueue(&self, job: Job) {
@@ -366,13 +304,11 @@ impl LocalLlm {
             let mut slot = self.shared.slot.lock().unwrap();
             slot.job.replace(job).map(|old| match old {
                 Job::Rerank(j) => j.key,
-                Job::Assoc(j) => j.key,
             })
         };
         if let Some(key) = evicted {
             let mut st = self.shared.state.lock().unwrap();
             st.rerank_inflight.remove(&key);
-            st.assoc_inflight.remove(&key);
         }
         self.shared.cv.notify_one();
     }
@@ -404,24 +340,6 @@ fn worker_loop(shared: Arc<Shared>) {
                     Err(CallFail::Garbage) => {
                         record_success(&mut st);
                         st.insert_rerank(j.key, None);
-                    }
-                    Err(CallFail::Transport) => record_transport_fail(&shared.cfg, &mut st),
-                }
-            }
-            Job::Assoc(j) => {
-                let res = assoc_call(&shared.cfg, &j);
-                let mut st = shared.state.lock().unwrap();
-                st.assoc_inflight.remove(&j.key);
-                match res {
-                    Ok(order) => {
-                        record_success(&mut st);
-                        st.insert_assoc(j.key, order);
-                    }
-                    // assoc_call 垃圾输出以 Ok(None) 表达（判负缓存），
-                    // 此臂类型上可达、实践不可达——同样按判负处理保 exhaustiveness
-                    Err(CallFail::Garbage) => {
-                        record_success(&mut st);
-                        st.insert_assoc(j.key, None);
                     }
                     Err(CallFail::Transport) => record_transport_fail(&shared.cfg, &mut st),
                 }
@@ -513,68 +431,6 @@ fn parse_best(content: &str, n: usize) -> Option<usize> {
     }
 }
 
-/// A22 联想筛选一次调用：HTTP → 解析 JSON 词表 → 校验 ⊆ 候选（只挑不
-/// 生成）。Ok(Some(有序词表)) = 有效筛选；Ok(None) = 垃圾输出（判负）。
-fn assoc_call(cfg: &Config, job: &AssocJob) -> Result<Option<Vec<String>>, CallFail> {
-    let p = current_platform(cfg);
-    let ep = http::parse_endpoint(&p.url).map_err(|_| CallFail::Transport)?;
-    let mut body = serde_json::json!({
-        "messages": [{"role": "user", "content": assoc_prompt(&job.prev_text, &job.context, &job.candidates)}],
-        "temperature": 0,
-        "max_tokens": 48,
-        // Qwen3 系思考块先吃光 max_tokens 再毁 JSON 解析——per-request 钉死关闭
-        "chat_template_kwargs": {"enable_thinking": false},
-    });
-    if !p.model.is_empty() {
-        body["model"] = serde_json::Value::String(p.model.clone());
-    }
-    crate::llm_chain::merge_extra(&mut body, &p);
-    let key = (!p.api_key.is_empty()).then_some(p.api_key.as_str());
-    let resp = http::post_json_auth(
-        &ep,
-        "/v1/chat/completions",
-        &body.to_string(),
-        key,
-        p.timeout.unwrap_or(cfg.rerank_timeout),
-    )
-    .map_err(|_| CallFail::Transport)?;
-    let v: serde_json::Value = serde_json::from_str(&resp).map_err(|_| CallFail::Transport)?;
-    let content = v["choices"][0]["message"]["content"].as_str().ok_or(CallFail::Transport)?;
-    Ok(parse_assoc_order(content, &job.candidates))
-}
-
-/// 从模型输出提取 JSON 字符串数组，逐词校验 ∈ 候选（保持模型序、去重）；
-/// 有效词 <2 判负返回 None。
-fn parse_assoc_order(content: &str, candidates: &[String]) -> Option<Vec<String>> {
-    let t = content.trim();
-    let Some(start) = t.find('[') else { return None };
-    let Some(end) = t[start..].find(']') else { return None };
-    let Ok(v) = serde_json::from_str::<Vec<String>>(&t[start..=start + end]) else {
-        return None;
-    };
-    let mut out: Vec<String> = Vec::new();
-    for w in v {
-        if candidates.iter().any(|c| c == &w) && !out.iter().any(|x| x == &w) {
-            out.push(w);
-        }
-    }
-    (out.len() >= 2).then_some(out)
-}
-
-fn assoc_prompt(prev_text: &str, context: &str, candidates: &[String]) -> String {
-    let mut s = String::from(
-        "你是输入法的词语联想筛选器。用户刚输入了一个词，请从候选列表中选出         与上文衔接最自然的3个词：只能从候选里选、保持原词不改动，按衔接程度         从高到低排列，只输出 JSON 字符串数组（例如 [\"词\",\"词\",\"词\"]），         不要输出其他内容。\n",
-    );
-    if !context.is_empty() {
-        s.push_str(&format!("上下文：{context}\n"));
-    }
-    s.push_str(&format!("刚输入的词：{prev_text}\n候选：\n"));
-    for (i, c) in candidates.iter().enumerate() {
-        s.push_str(&format!("{}. {c}\n", i + 1));
-    }
-    s.push_str("最衔接的3个词是：");
-    s
-}
 
 fn rerank_prompt(spaced: &str, context: &str, candidates: &[String]) -> String {
     let mut s = String::from(

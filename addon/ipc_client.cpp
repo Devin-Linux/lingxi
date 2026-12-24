@@ -221,7 +221,6 @@ QueryResult IpcClient::query(const std::string &input, int limit,
     lxjson::QueryResponse r;
     if (!lxjson::parse_query(resp, r) || !r.ok) return out;
     out.rerank = std::move(r.rerank);
-    out.assoc_tail = r.assoc_tail;
     out.cands.reserve(r.cands.size());
     for (auto &c : r.cands) {
         out.cands.push_back(Candidate{std::move(c.text), c.partial});
@@ -231,17 +230,6 @@ QueryResult IpcClient::query(const std::string &input, int limit,
 
 // A19 句尾联想查询（不在逐键热路径：commit 后一次 + 链式续选一次 +
 // A22 筛选就绪空闲续查）。context = 会话上文尾部 50 字（A22 LLM 筛选 prompt）。
-lxjson::AssocNextResult IpcClient::assocNext(const std::string &input,
-                                             const std::string &text,
-                                             const std::string &context) {
-    lxjson::AssocNextResult out;
-    if (!ensureConnected()) return out;
-    std::string resp;
-    if (!request(lxjson::make_assoc_next(input, text, context), resp)) return out;
-    lxjson::parse_assoc_next(resp, out);
-    return out;
-}
-
 // A21 V 模式查询（逐键级：buffer 每键刷新——vmode::resolve 是纯字符串
 // 规则，server 侧亚毫秒）。
 std::vector<std::string> IpcClient::vmodeQuery(const std::string &input) {
@@ -303,18 +291,6 @@ bool IpcClient::overrideBoost(const std::string &input, const std::string &text)
 
 // A19 四轮（2026-12-06）候选窗删个人联想对。口径同 learnRemove：请求-应答
 // 带重连一次；removed=false = 词库成组词条目（不在个人表）→ 调用方提示。
-bool IpcClient::assocRemove(const std::string &input, const std::string &prev,
-                            const std::string &next) {
-    std::string resp, err;
-    for (int attempt = 0; attempt < 2; attempt++) {
-        if (!ensureConnected()) return false;
-        if (request(lxjson::make_assoc_remove(input, prev, next), resp)) break;
-    }
-    bool ok = false;
-    return lxjson::parse_ok(resp, ok, err) && ok &&
-           resp.find("\"removed\":true") != std::string::npos;
-}
-
 VoiceStatus IpcClient::voiceRequest(const std::string &action) {
     VoiceStatus out;
     std::string resp;
