@@ -56,34 +56,43 @@ Windows = win-main 分支（PIME 托管）。个人自用项目，两台机器�
   **README 正文、INSTALL（含 §6/§8）、docs/README.md 快照**（历史上 A13/A14
   撤除轮都在这三处漏网）。
 
-## 当前基线速查（2026-12-24 直投缺省轮：上屏缺省反转 + 编辑器三页化 + 编辑窗自适应 + 胶囊居中）
+## 当前基线速查（2026-12-24 语音页本地端点对齐轮：语音页本地模型组=状态+地址/模型/PID/超时，本地端点转写臂每轮现读）
 
-cargo test 225（Linux，2026-12-24 吸收轮实跑〔与 12-23 A29 轮同核数〕：core 81
-+ m1 1 + server lib 138 + bin 4 + ipc 1；12-24 缺省翻转轮 input_conf 断言
-反转不增减用例数；12-23 +1=poll 面板在线标志〔订阅者推导 + LINGXI_VOICE_PANEL
-注入覆盖〕；同日修复轮 +1=Ready 无人取件限期归 Idle；22 日 A28 轮 +6=静音停/
-编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
+cargo test 217（Linux，2026-12-24 本地端点对齐轮实跑全绿：core 78 + m1 1 +
+server lib 133 + bin 4 + ipc 1；本轮 +3=「语音本地超时毫秒」键解析〔input_conf〕/
+端点取值 conf>快照纯函数 / 本地超时档掐慢 ASR〔voice〕。**225 为吸收轮旧数未
+复测——A32 撤联想轮摘邻接对族 11 例〔protocol/learn/local_llm/engine〕后速查
+未同步，本轮实测校准**；12-23 +1=poll 面板在线标志〔订阅者推导 +
+LINGXI_VOICE_PANEL 注入覆盖〕；同日修复轮 +1=Ready 无人取件限期归 Idle；
+22 日 A28 轮 +6=静音停/编辑窗/本地识别 conf 解析 + Confirming 状态机 4 例
 + voice_confirm/poll-target 协议解析
 〔确认改字交付/空文本取消/崩溃报错/助手缺失直投〕；假录音家族竞态/env 竞态
 复跑即绿=已知噪声）/
 win-gnu 208（2026-12-24 直投缺省轮实跑全绿：core 80 + M1 1 + server lib 122
 〔12-22 吸收轮口径 +3=A28/A29 win 可见新增：Confirming/voice_confirm/静音停
 conf 档位/poll panel 标志〕+ bin 4 + ipc 1；win/tsf/lxjson 旧版移植对新
-协议字段按「未知键跳过」兼容，无需随动；前端 test_logic **334**〔314 +
+协议字段按「未知键跳过」兼容，无需随动；**win 侧本轮未复跑，A32 同族撤除后
+实数待下轮 win 侧核对**；前端 test_logic **334**〔314 +
 本轮 +20=缺省直投全链路/直注失败编辑窗兜底/在屏互斥 peek 解耦/loader 合同；
 undo 系 4 例既有失败 stash 对照在案，Linux 无
 PIME 框架件不复跑，以 win 侧实跑落档〕）/
 ctest 2/2（+lxjson editor/panel 字段解析与 poll target 请求体）/
-E2E 171 项（Linux 侧；基线段显式「语音编辑窗 = 0」断言零扰动；2026-12-23
-A29 轮实跑 +3=面板在线组〔LINGXI_VOICE_PANEL 注入/
+E2E 133 项（Linux 侧，2026-12-24 本地端点对齐轮实跑全绿；本轮 +4=「语音本地
+端点」三级现读〔conf 无键走 env/运行中改 conf 不重启即生效/清空回落 env〕+
+「语音本地超时毫秒」压 env 档掐慢 ASR 走云端兜底〔假 ASR 加 delay 参数〕；
+**171/169 为旧速查未复测数——A14/A19/A32 多轮摘段后现脚本实数 133，本轮
+校准**；基线段显式「语音编辑窗 = 0」断言零扰动；12-23 A29 轮
++3=面板在线组〔LINGXI_VOICE_PANEL 注入/
 录音态 preedit 零提示/收场归 idle〕；逐键 preedit
 计时敏感项连跑贴线抖动〔<10ms/<15ms 两断言轮替〕=在案已知噪声；
-C1 7/7；12-24 吸收轮复跑 169 过〔计时两断言贴线噪声；同日首轮 159 过曾见
-server 换版重启后 addon 重连竞态成组挂 10 项〔转写链不通/热身键直通
-commit='a'/状态行字面量提交〕，同组内前挂后过、复跑即绿=环境竞态非代码
-回归——E2E 显式「语音编辑窗 = 0」下新旧缺省行为一致〕）。
-设置界面单测 39（`settings/test_lxconf.py`，2026-12-24 改名掉链修复轮实跑
-全绿：win SelfTest/AutoSaveTest 用例移植 + Linux 细化〔节名合并、本地兜底
+C1 7/7；12-24 吸收轮曾见 server 换版重启后 addon 重连竞态成组挂 10 项
+〔转写链不通/热身键直通 commit='a'/状态行字面量提交〕，同组内前挂后过、
+复跑即绿=环境竞态非代码回归）。
+设置界面单测 53（`settings/test_lxconf.py`，2026-12-24 语音页本地端点对齐轮
+实跑全绿 +6〔asr_base_url 三级 / 进程 -m 现役模型与 --port 对号 /
+whisper_status 监听接线 / PID 四态文案 / 模型文案优先级 / 超时键解析与读写
+回路〕；47=自动识别轮基线；
+win SelfTest/AutoSaveTest 用例移植 + Linux 细化〔节名合并、本地兜底
 占位 local、保存行身份保持/新增平台输入落盘/改名勾选保留回归〕；
 `--dry-run` 无头自检进 install.sh 第 5 步）。
 现役 LLM 触点 = A9 逐键重排 + 两端语音（A22 联想筛选已随 2026-12-24 撤除轮下线，勿合回）（A24 后 win

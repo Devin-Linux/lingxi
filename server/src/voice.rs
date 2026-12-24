@@ -89,10 +89,11 @@ pub struct Config {
     /// 自我纠正规则执行退化，见 history/AI-S2-PYGUIDE.md（git 历史））；=1 显式开启仅供
     /// 复现实验。正解 = whisper-server n-best 独立拼音信号（另排期）。
     pub py_guide: bool,
-    /// P4 常驻 ASR（里程碑 8）：whisper-server 基址（LINGXI_VOICE_ASR_SERVER_URL，
-    /// 如 http://127.0.0.1:9081）。本机唯一本地转写路径——2026-11-15 主人拍板
-    /// whisper-cli 兜底层退役（每次起进程+加载模型，兜底价值不抵开销），服务
-    /// 失败/未配置即交云端识别兜底链处理（见 transcribe）。
+    /// P4 常驻 ASR（里程碑 8）：whisper-server 基址的**非 conf 静态快照**
+    /// （生产 = env LINGXI_VOICE_ASR_SERVER_URL 装机口径；测试 = 注入的假
+    /// 地址）。12-24 语音页本地端点对齐轮起，实际转写地址每轮由
+    /// [`asr_server_now`] 现读（input.conf「语音本地端点」> 本字段）——
+    /// 改 conf 保存即生效，不须重启 server。
     pub asr_server: Option<String>,
     /// P4 口述标点（LINGXI_VOICE_DICT_PUNCT=0 关闭，默认开）：整理后的最终文本
     /// 把"逗号/句号/换行"等口述词映射成符号（规则层，不过 LLM）。
@@ -141,13 +142,12 @@ impl Config {
         let asr_cloud_chain = std::env::var_os("LINGXI_VOICE_ASR_CLOUD")
             .map(PathBuf::from)
             .unwrap_or_else(default_asr_cloud_path);
-        // 本地 ASR 端点（2026-12-24 主人拍板端点字段化）：input.conf
-        // 「语音本地端点」（设置界面「本地识别端点」写入，热重载经
-        // input_conf::poll_global 进 Watch）> env 显式（env.d 旧装机口径）
-        // > 未配置（本地臂禁用，报错文案沿用）。conf 优先于 env：设置
-        // 字段是用户显式意图，须压过装机期遗留 env 行。
-        let asr_server = crate::input_conf::voice_local_asr_url()
-            .or_else(|| std::env::var("LINGXI_VOICE_ASR_SERVER_URL").ok())
+        // 本地 ASR 端点（2026-12-24 主人拍板端点字段化；12-24 对齐轮起本处
+        // 只存非 conf 快照 = env 显式（env.d 旧装机口径）/ None——conf
+        // 「语音本地端点」热值由转写臂 asr_server_now 每轮现读压过本字段，
+        // 改 conf 保存即生效不须重启；启用门同样按 conf 优先判定）。
+        let asr_server = std::env::var("LINGXI_VOICE_ASR_SERVER_URL")
+            .ok()
             .filter(|s| !s.trim().is_empty());
         // 启用门（2026-11-15 随 CLI 兜底层退役重写）：语音可用 = 有本地常驻
         // whisper-server 或云端识别链，二者齐备其一即可——server 不在跑时
@@ -155,7 +155,7 @@ impl Config {
         // 2026-12-22「语音本地识别 = 0」视同没有本地服务（转写直走云端链；
         // 运行时转写臂另有同名热检查，本门只在启动期定性）。
         let asr_effective = if crate::input_conf::voice_local_asr() {
-            asr_server.clone()
+            pick_asr_server(crate::input_conf::voice_local_asr_url(), asr_server.clone())
         } else {
             None
         };
@@ -222,6 +222,36 @@ impl Config {
                 }),
         }
     }
+}
+
+/// 本地 ASR 端点取值（纯函数，可测）：conf「语音本地端点」热值 >
+/// 非 conf 静态快照（env 装机口径/测试注入）；空串视同未配置。
+/// conf 优先 = 设置字段是用户显式意图，压过装机期遗留 env 行（win 同款
+/// conf>env 口径）。
+fn pick_asr_server(conf: Option<String>, fallback: Option<String>) -> Option<String> {
+    conf.map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| fallback.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+}
+
+/// 转写臂现役本地 ASR 端点：每次调用现读（input.conf 300ms 热重载进
+/// Watch；未 init 的进程 conf 为 None → 回落快照）。
+fn asr_server_now(cfg: &Config) -> Option<String> {
+    pick_asr_server(crate::input_conf::voice_local_asr_url(), cfg.asr_server.clone())
+}
+
+/// 本地转写超时取值（纯函数，可测）：conf「语音本地超时毫秒」热值（>0
+/// 才生效）> env/缺省 25000。云端臂各平台超时不归本档（识别超时列）。
+fn pick_local_asr_timeout(conf_ms: Option<u64>, default: Duration) -> Duration {
+    match conf_ms {
+        Some(ms) if ms > 0 => Duration::from_millis(ms),
+        _ => default,
+    }
+}
+
+/// 转写臂现役本地超时：每次调用现读（缺省 = 启动期 env/25000 档位）。
+fn local_asr_timeout(cfg: &Config) -> Duration {
+    pick_local_asr_timeout(crate::input_conf::voice_local_asr_timeout_ms(), cfg.asr_timeout)
 }
 
 /// 用户级语音数据目录：$LINGXI_VOICE_DIR / $XDG_DATA_HOME/lingxi/voice /
@@ -1169,7 +1199,7 @@ impl VoiceEngine {
         if cfg.enabled {
             eprintln!(
                 "lingxi-server: 语音输入已启用（本地 ASR {}，云端识别链 {}{}）",
-                cfg.asr_server.as_deref().unwrap_or("未配置"),
+                asr_server_now(&cfg).as_deref().unwrap_or("未配置"),
                 if crate::llm_chain::load_file(&cfg.asr_cloud_chain).is_some() {
                     "在场"
                 } else {
@@ -1808,7 +1838,7 @@ fn transcribe(cfg: &Config, wav: &[u8], audio_ms: u64) -> Result<String, String>
     if !crate::input_conf::voice_local_asr() {
         return transcribe_cloud(cfg, wav, cfg.asr_timeout);
     }
-    match transcribe_with_timeout(cfg, wav, cfg.asr_timeout) {
+    match transcribe_with_timeout(cfg, wav, local_asr_timeout(cfg)) {
         Ok(t) => Ok(t),
         Err(e) => match transcribe_cloud(cfg, wav, cfg.asr_timeout) {
             Ok(t) => Ok(t),
@@ -1879,7 +1909,7 @@ fn partial_loop(shared: Arc<Shared>, gen: u64, interval: Duration) {
 fn transcribe_partial(cfg: &Config, pcm: &[u8]) -> Result<String, String> {
     let pcm = trim_tail_silence(pcm, cfg.silence_rms, 300);
     let wav = pcm_to_wav(pcm);
-    let text = transcribe_with_timeout(cfg, &wav, cfg.asr_timeout.min(Duration::from_secs(8)))?;
+    let text = transcribe_with_timeout(cfg, &wav, local_asr_timeout(cfg).min(Duration::from_secs(8)))?;
     let audio_ms = (pcm.len() / 2) as u64 * 1000 / SAMPLE_RATE as u64;
     if is_silence_hallucination(&text, audio_ms) {
         return Err("静音幻觉".to_string());
@@ -1891,7 +1921,8 @@ fn transcribe_with_timeout(cfg: &Config, wav: &[u8], timeout: Duration) -> Resul
     // P4 常驻 ASR：whisper-server 是唯一本地转写层。2026-11-15 主人拍板
     // whisper-cli 兜底层退役——服务不可达/超时/坏响应一律 Err，由 transcribe
     // 层交给云端识别兜底链，不再每次起 CLI 进程重载模型。
-    match cfg.asr_server.as_deref() {
+    // 端点每轮现读（asr_server_now）：conf「语音本地端点」> env 快照。
+    match asr_server_now(cfg).as_deref() {
         Some(_) => transcribe_server(cfg, wav, timeout),
         None => Err("未配置本地 ASR 服务（LINGXI_VOICE_ASR_SERVER_URL）".to_string()),
     }
@@ -1899,7 +1930,8 @@ fn transcribe_with_timeout(cfg: &Config, wav: &[u8], timeout: Duration) -> Resul
 
 /// P4: whisper-server /inference（multipart form-data, file=<wav>）。
 fn transcribe_server(cfg: &Config, wav: &[u8], timeout: Duration) -> Result<String, String> {
-    let url = cfg.asr_server.as_deref().ok_or("未配置 ASR 服务地址")?;
+    let url = asr_server_now(cfg).ok_or("未配置 ASR 服务地址")?;
+    let url = url.as_str();
     let ep = crate::http::parse_endpoint(url).map_err(|e| format!("ASR 服务地址非法: {e}"))?;
     const B: &str = "lingxi-voice-boundary-7f3a";
     let mut body = Vec::with_capacity(wav.len() + 256);
@@ -2820,6 +2852,59 @@ mod tests {
         let err = transcribe_with_timeout(&cfg, b"RIFFxxxxWAVEfmt", cfg.asr_timeout)
             .expect_err("server 死亡必须 Err，不再回退 CLI");
         assert!(!err.contains("云端"), "with_timeout 层不碰云端: {err}");
+    }
+
+    /// 12-24 语音页本地端点对齐轮：端点取值 conf > 非 conf 快照；空白视同
+    /// 未配置；trim。
+    #[test]
+    fn asr_server_pick_prefers_conf_over_static() {
+        assert_eq!(
+            pick_asr_server(Some("http://a".into()), Some("http://b".into())).as_deref(),
+            Some("http://a"),
+            "conf 热值压过静态快照"
+        );
+        assert_eq!(
+            pick_asr_server(Some("  ".into()), Some("http://b".into())).as_deref(),
+            Some("http://b"),
+            "conf 空白 → 回落快照"
+        );
+        assert_eq!(
+            pick_asr_server(None, Some("http://b".into())).as_deref(),
+            Some("http://b")
+        );
+        assert_eq!(pick_asr_server(None, None), None, "两侧都无 = 未配置");
+        assert_eq!(pick_asr_server(None, Some(" ".into())), None, "快照空白视同未配置");
+        assert_eq!(
+            pick_asr_server(Some(" http://a ".into()), None).as_deref(),
+            Some("http://a"),
+            "取值 trim"
+        );
+    }
+
+    /// 12-24 对齐轮：conf「语音本地超时毫秒」压过 env/缺省档位——慢 ASR 被
+    /// 本地超时掐断；0/缺省回落原档位。
+    #[test]
+    fn local_asr_timeout_conf_cuts_slow_asr() {
+        let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let url = fake_asr_server("嗯那个我们明天去公园吧", captured.clone(), Duration::from_secs(2));
+        let dir = tmp_dir("asrtimeout");
+        let mut cfg = test_cfg(&dir, "http://127.0.0.1:1");
+        cfg.asr_server = Some(url);
+        cfg.asr_timeout = Duration::from_secs(5);
+        // 纯函数三态：conf>0 生效、0/None 回落
+        assert_eq!(pick_local_asr_timeout(Some(800), cfg.asr_timeout), Duration::from_millis(800));
+        assert_eq!(pick_local_asr_timeout(Some(0), cfg.asr_timeout), cfg.asr_timeout);
+        assert_eq!(pick_local_asr_timeout(None, cfg.asr_timeout), cfg.asr_timeout);
+        // conf 300ms：慢 ASR（2s 才答）被本地超时掐断 → 秒 Err
+        let t0 = std::time::Instant::now();
+        assert!(transcribe_server(&cfg, b"RIFFxxxxWAVEfmt",
+                                  pick_local_asr_timeout(Some(300), cfg.asr_timeout))
+            .is_err(), "慢 ASR 应被 conf 300ms 档掐断");
+        assert!(t0.elapsed() < Duration::from_millis(1500), "300ms 超时应秒拒，实际 {:?}", t0.elapsed());
+        // 无 conf 档 → env/缺省档位（5s），慢 ASR 正常返回
+        let t = transcribe_server(&cfg, b"RIFFxxxxWAVEfmt",
+                                  pick_local_asr_timeout(None, cfg.asr_timeout)).unwrap();
+        assert_eq!(t, "嗯那个我们明天去公园吧");
     }
 
     /// 按时长分流（2026-11-05）：录音超 60s 最终转写直走云端（跳过本地层，

@@ -215,7 +215,7 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 |---|---|---|
 | `LINGXI_VOICE_DISABLED` | 未设 | `=1` 整体关闭语音（纯拼音行为不变） |
 | `LINGXI_VOICE_ASR_MODEL` | `voice.json` 的 `model` | whisper-server 加载的模型路径（启动器读取：env > `voice.json` > 默认 large-v3-turbo；win 同款优先级，编辑器切模型写 voice.json + 重启服务） |
-| `LINGXI_VOICE_ASR_TIMEOUT_MS` | `25000` | 单次 ASR 超时 |
+| `LINGXI_VOICE_ASR_TIMEOUT_MS` | `25000` | 单次 ASR 超时；input.conf「语音本地超时毫秒」（12-24，>0 时）优先于本值，只管本地转写臂，0=落本档 |
 | `LINGXI_VOICE_RECORD_DEVICE` | 默认输入设备 | `parec -d` / `arecord -D` 的设备名 |
 | `LINGXI_VOICE_MAX_MS` | `180000` | 最长录音，到时自动结束（封顶 230s：云端 ASR 唯一硬限 Base64≤10MB，16k mono WAV ≈234s 触顶）；**录音超 60s 最终转写直接走云端**（配 60s 超时下限），60s 以内先打本地 whisper（本地识别默认关，未开启=直接云端） |
 | `LINGXI_VOICE_MIN_MS` | `300` | 低于此长度判“录音太短” |
@@ -230,7 +230,7 @@ pkill -x lingxi-server   # addon 下次查询自动拉起
 | `LINGXI_VOICE_PARTIAL_MS` | `2200` | 录音中流式转写间隔（毫秒）；`0` 关闭实时转写，只留波形/状态。累积超 30s 后暂停流式等最终结果 |
 | `LINGXI_VOICE_KEEP_WAV` | 未设 | `=1` 才把 WAV 落 %TEMP%（排障；2026-12-21 起 WAV 全程内存直传，缺省不落盘） |
 | `LINGXI_VOICE_DIR` | 未设 | 覆盖语音数据根目录（默认 `~/.local/share/lingxi/voice`——whisper 安装与 ggml 模型都在其下，install-voice.sh 同步认它）；换机/多套模型并存测试用 |
-| `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh`；win 侧由 ime_lingxi 按 `voice.json` 的 `local_asr` 开关注入（2026-12-22 拍板默认关=不注入、云端直走；env 显式设置视为手动开启、尊重不覆盖） |
+| `LINGXI_VOICE_ASR_SERVER_URL` | 未设 | P4 常驻 ASR：whisper-server 基址（`http://127.0.0.1:9081`）；**input.conf「语音本地端点」（12-24 端点字段化）优先于本值**，且转写臂每轮现读=改 conf 保存即生效不须重启（设置界面「语音」页「地址（含端口）」写入）。配置后转写走服务（实测 0.13s vs CLI 0.82s），服务挂掉转写落云端识别链（2026-11-15 CLI 兜底退役）。启动：桌面「灵犀语音LLM」或 `scripts/start-whisper-server.sh`；win 侧由 ime_lingxi 按 `voice.json` 的 `local_asr` 开关注入（2026-12-22 拍板默认关=不注入、云端直走；env 显式设置视为手动开启、尊重不覆盖） |
 | `LINGXI_VOICE_ASR_CLOUD` | `~/.config/lingxi/cloud-asr.conf` | 云端**语音识别兜底链**（同款节格式；两端均为「灵犀输入法设置/配置」按清单 `cloud-models.conf` 勾选排序生成的服务链，勿手改生成物，会被设置按清单重写）：本地 whisper server 失败（或未配置本地服务）后按序上云（MiMo `mimo-v2.5-asr` 等 OpenAI `input_audio` 形态，实测可用）；未配置本地服务但有此链时语音仍可用（启用门放宽，直接走云）。**录音超 60s 最终转写直接走本链**（跳过本地，60s 超时下限）。只进最终转写，不进流式增量（防云端调用费） |
 | `LINGXI_VOICE_DICT_PUNCT` | 开 | `=0` 关闭口述标点映射（"逗号/句号/问号/换行"等 → 符号，规则层不过 LLM） |
 | `LINGXI_VOICE_PY_GUIDE` | 关 | `=1` 整理 prompt 附转写逐字读音——S2 拼音引导 **4B 实测否决**（同音 0/4 且整理变保守，读音与错字自洽零信息量），存档复现用；正解 = whisper n-best 另排期（history/AI-S2-PYGUIDE.md（git 历史）） |
@@ -343,7 +343,7 @@ server 也继承，把变量写进 `~/.config/environment.d/90-input-method.conf
 ```bash
 cargo test                                   # 含 voice 单测（假录音/假 ASR/假 LLM/事件流/编辑改写/Confirming 状态机）
 (cd addon/build && ctest --output-on-failure) # 含 voice JSON/IPC（partial/editor 字段、poll target 请求体）
-python3 scripts/e2e_ibus_test.py --respawn   # 171 项（:8080 在线全量，2026-12-23 A29 轮），含左 Ctrl 双击 → 静音自动停 → 编辑窗确认制（stub 桩：改字确认/Esc 取消/崩溃报错/缺失直投）
+python3 scripts/e2e_ibus_test.py --respawn   # 133 项（:8080 在线全量；2026-12-24 本地端点对齐轮实跑全绿，本轮 +4=本地端点组；旧速查 171/169 为多轮摘段〔A14/A19/A32〕后未复测的陈旧数，本轮校准），含左 Ctrl 双击 → 静音自动停 → 编辑窗确认制（stub 桩：改字确认/Esc 取消/崩溃报错/缺失直投）
                                              # 与 P4b 语音编辑组（替换/拒改红线/连续改写等 8 项）+ A29 面板在线组（LINGXI_VOICE_PANEL 注入：poll 带 panel=true/录音态 preedit 零提示；基线段注入 0=无扩展兜底口径）
                                              # 逐键 preedit 计时项贴线抖动=在案已知噪声
 ```

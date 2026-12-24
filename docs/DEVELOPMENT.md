@@ -103,7 +103,7 @@ bash scripts/install-voice.sh --check
 | AI | `server/src/local_llm.rs` + `protocol.rs`（A9 重排；enhance.rs 已随 2026-11-28 A14 撤除） | Rust 单测（重排落位/熔断/缓存）+ E2E A9 段（:8080 在线口径） |
 | 语音 | `server/src/voice.rs` + `protocol.rs`、`addon/lingxi-addon.cpp`、`ipc_client`/`lxjson`、`scripts/install-voice.sh` | Rust 单测（假录音/ASR/LLM）+ ctest + E2E 语音段 + `install-voice.sh --check`（GPU） |
 | 语音面板/扩展 | `patches/`、`scripts/apply-kimpanel-patch.sh`、已装 `panel.js` | 注销重登后人工看；`node --check`/`gjs` 语法 |
-| 设置界面 | `settings/lxconf.py`（逻辑；conf 读写语义对齐 server/win）+ `settings/lingxi-settings.py`（GTK4 UI） | `python3 settings/test_lxconf.py`（33 项）+ `--dry-run` 对真实配置预演 + 实机目检；改链/清单语义时两端对照（win `edit-llm-config.ps1` 同函数） |
+| 设置界面 | `settings/lxconf.py`（逻辑；conf 读写语义对齐 server/win）+ `settings/lingxi-settings.py`（GTK4 UI） | `python3 settings/test_lxconf.py`（53 项）+ `--dry-run` 对真实配置预演 + 实机目检；改链/清单语义时两端对照（win `edit-llm-config.ps1` 同函数） |
 | 部署/环境 | `scripts/install.sh`、`INSTALL.md` | 新会话重登验证（默认 IM/指示器/Chrome） |
 
 ## 4. 测试矩阵

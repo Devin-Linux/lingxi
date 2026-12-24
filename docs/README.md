@@ -193,16 +193,44 @@
   $Script:Rows+Save-All 全套语义零变化）；「云端模型」卡题随主人令改
   「模型配置」；SelfTest/AutoSaveTest/ProbeDlg 全绿（ProbeDlg +页3 卡化/
   本地撤除断言 +卡编辑回写核）。
-- 测试基线：`cargo test` 225 全绿（core 81 + M1 集成 1 + server lib 138 + bin 4 +
-  ipc 集成 1，2026-12-23 A29 轮实跑 +1=poll 面板在线标志；12-24 缺省翻转轮
-  input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑核数相符；22 日 A28 语音对齐轮
+  同日追加**逐键重排页模型/PID 自动识别对齐轮**（主人令把 win-main
+  d4500c3→69265f3 的「模型/PID 自动识别」带回 Linux）：「本地端点」组=
+  地址/超时可编辑 + 「模型/PID（自动识别）」两只读行（随 5s 探测刷新；模型
+  =conf 手填值优先→留空在线探测 /v1/models 现役名灰字→离线待识别；PID=
+  pgrep 全部 llama-server，无本机进程而端口有监听者〔ss -tlnp〕=疑似
+  隧道/远端；任何保存路径把 conf 模型现值原样传回不改写该字段——手填改
+  local-llm.conf 文件，无头文件保存自动补缺省头注释含模型留空语义，组顶
+  说明撤除、组底仅留超时一句）；状态组回归单行（运行中不再重复显
+  模型·URL·PID）；详见 FEATURES §1。同日追加**语音页本地端点对齐轮**（主人
+  令「设置-语音 语音识别-本地模型，参考逐键重排设置，显示状态和本地端点，
+  本地端点按逐键重排逻辑设置」+ 两拍板：带超时〔为此改 server〕、单框）：
+  「语音识别 · 本地模型」组=启用开关 + 状态行（运行中/未运行/未安装）+
+  地址/模型/PID（自动识别）/超时——与逐键重排页同构；现役模型读进程 `-m`
+  （**whisper-server 无 /v1/models**，whisper.cpp 1.9.5 路由仅
+  /inference /load /health，多实例按 --port 对号），配置模型手填位=
+  voice.json 界面无入口；新 input.conf 键「语音本地超时毫秒」（0=服务端默认
+  25000），地址/超时 **server 转写臂每轮现读=保存即生效不须重启**（既有缺陷
+  顺带修：conf 端点此前只在启动期读一次，改地址须重启与「保存即生效」相悖；
+  voice::Config::asr_server 收窄为非 conf 静态快照，测试注入面不变）；E2E
+  129→133 实跑全绿、设置单测 47→53、cargo test 225→217（225/171 皆为旧数未
+  复测——A32 撤联想 -11、E2E 多轮摘段，本轮双双实测校准）；详见 FEATURES §1。
+- 测试基线：`cargo test` 217 全绿（core 78 + M1 集成 1 + server lib 133 + bin 4 +
+  ipc 集成 1，2026-12-24 本地端点对齐轮实跑 +3=「语音本地超时毫秒」键解析/端点
+  取值 conf>快照/本地超时掐慢 ASR；**225 为吸收轮旧数未复测——A32 撤联想轮摘
+  邻接对族 11 例后速查未同步，本轮实测校准**；2026-12-23 A29 轮 +1=poll 面板在线
+  标志；12-24 缺省翻转轮 input_conf 断言反转不增减用例数，Linux 侧吸收轮复跑
+  核数相符；22 日 A28 语音对齐轮
   +6=静音停/编辑窗/本地识别
   conf 解析 + Confirming 状态机 4 例 + voice_confirm/poll-target 协议解析）；
   win-gnu 208（core 80 + M1 1 + server lib 122 + bin 4 + ipc 1，2026-12-24
   直投缺省轮实跑全绿；server lib 口径 12-22 吸收轮 +3=A28/A29 win 可见新增
   〔Confirming/voice_confirm/静音停 conf 档位/poll panel 标志〕，lxjson 旧版移植按
-  「未知键跳过」兼容）；`ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
-  E2E 171 项（Linux 侧；基线段显式「语音编辑窗 = 0」断言零扰动）；
+  「未知键跳过」兼容；A32 同族撤除后 win 实数待下轮 win 侧核对）；
+  `ctest` 2/2（+lxjson editor/panel 字段/poll target 请求体）；
+  E2E 133 项（Linux 侧，2026-12-24 本地端点对齐轮实跑全绿；本轮 +4=「语音本地
+  端点」三级现读 +「语音本地超时毫秒」压档兜底；**171/169 为旧速查未复测数
+  ——A14/A19/A32 多轮摘段后现脚本实数 133，本轮校准**；基线段显式「语音编辑
+  窗 = 0」断言零扰动）；
   win test_logic **334**（314 + 12-24 直投缺省轮 +20=直投全链路/失败兜底/
   互斥解耦/loader 合同；undo 系 4 例既有失败 stash 对照在案）；编辑器
   SelfTest/AutoSaveTest/ProbeDlg PASS（+input.conf 上屏开关读写回路
