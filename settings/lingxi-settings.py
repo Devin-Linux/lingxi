@@ -198,7 +198,7 @@ class PlatformRow(Adw.ExpanderRow):
                                   lambda _b: self.win.move_platform(self, -1)))
         self.add_suffix(_icon_btn("go-down-symbolic", "下移",
                                   lambda _b: self.win.move_platform(self, +1)))
-        self.add_suffix(_icon_btn("dialog-question-symbolic", "测试整理口",
+        self.add_suffix(_icon_btn("network-wired-symbolic", "连接检测",
                                   lambda _b: self.win.test_platform(self)))
         self.add_suffix(_icon_btn("user-trash-symbolic", "删除平台",
                                   lambda _b: self.win.delete_platform(self)))
