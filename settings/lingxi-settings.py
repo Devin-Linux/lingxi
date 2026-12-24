@@ -354,7 +354,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             title="双击左 Ctrl 开始录音",
             subtitle="窗内两次干净点按开录（A24；录音中单击左 Ctrl 结束）")
         self.voice_dbl.connect("notify::active", self._on_addon_switch, "VoiceCtrlDouble")
-        g3.add(self.voice_dbl)
+        g2.add(self.voice_dbl)
         hk_row = Adw.ActionRow(title="自定义触发键",
                                subtitle="缺省空 = 不启用；与双击左 Ctrl 可并存")
         self._hk_btn = Gtk.Button(label="录制…")
@@ -366,12 +366,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         hk_row.add_suffix(self._hk_btn)
         hk_row.add_suffix(self._hk_clear)
         self._hk_row = hk_row
-        g3.add(hk_row)
+        g2.add(hk_row)
         self.voice_f9 = Adw.SwitchRow(
             title="F9 语音改写上一段",
             subtitle="按 F9 说出改法 → 整理链改写 → 原地替换（应用需支持 surrounding text）")
         self.voice_f9.connect("notify::active", self._on_addon_switch, "VoiceEditF9")
-        g3.add(self.voice_f9)
+        g2.add(self.voice_f9)
         self.voice_dbl_ms = Adw.SpinRow.new_with_range(0, 3000, 50)
         self.voice_dbl_ms.set_title("双击窗宽（毫秒）")
         self.voice_dbl_ms.set_subtitle("0 = 禁开录（录音中单击停不受影响）；缺省 500")

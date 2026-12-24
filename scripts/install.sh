@@ -173,6 +173,13 @@ if [ -x "$PREFIX/bin/lingxi-settings" ]; then
     else
         echo "警告: lingxi-settings --dry-run 失败（设置界面可能不可用，不影响输入法本体）。" >&2
     fi
+    # GUI 构建自检（--dump 建四页窗体不弹窗）：2026-12-24 事故教训——仅
+    # --dry-run 不建 GUI，页面构造期 NameError 漏网致设置窗口打不开。
+    if "$PREFIX/bin/lingxi-settings" --dump >/dev/null 2>&1; then
+        echo "设置界面自检通过（--dump 四页构建）"
+    else
+        echo "警告: lingxi-settings --dump 失败（设置窗口将无法打开！）。" >&2
+    fi
 fi
 # ② 直接 socket 探针：临时端点拉起刚装的 server（状态文件全隔离不碰生产），
 #    走 health 握手核验版本一致且词条数达标——P0#3"旧二进制残留"在安装期现形。
